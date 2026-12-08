@@ -1,0 +1,990 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../common/preamble.tex}
+
+\title{Lecture 7: Algorithms}
+\subtitle{TLA+ and PlusCal --- a slow, practical introduction}
+\date{}
+\author{}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{frame}{Where we are / what you already know}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{You can already \dots}
+    \begin{itemize}
+      \item write PlusCal: \texttt{while}, \texttt{if}, \texttt{assert}, labels
+      \item let a variable start in \alert{many} values: \texttt{x \textbackslash in 1..N}
+      \item write operators, quantifiers, sets, functions, \texttt{CHOOSE}
+      \item use \texttt{CONSTANTS} and choose a small model
+      \item check ``eventually'' with \texttt{<>} and \texttt{fair algorithm}
+    \end{itemize}
+    \column{0.45\textwidth}
+    \textbf{So far we modelled \emph{systems}:}
+    \begin{itemize}
+      \item bank transfers, locks, philosophers
+      \item many processes, many orderings
+    \end{itemize}
+    \vspace{0.5em}
+    \textbf{Today: single algorithms}
+    \begin{itemize}
+      \item one process, no concurrency
+      \item but \alert{many inputs}
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Today's goals}
+  \begin{enumerate}
+    \item Separate \alert{what} a function should return (the \emph{spec})
+          from \alert{how} it computes it (the \emph{algorithm}).
+    \item Check the algorithm against the spec for \alert{all} inputs up to a size.
+    \item Write \emph{preconditions} and \emph{postconditions} as operators.
+    \item Check that an algorithm \alert{terminates} (liveness).
+    \item Model a machine limit: \alert{integer overflow}.
+    \item Learn to distrust a \alert{weak} spec.
+  \end{enumerate}
+  \vspace{0.5em}
+  \small Examples: max, duplicates, left-pad, greatest common divisor,
+  binary search, insertion sort.
+\end{frame}
+
+% =====================================================================
+\section{What versus how}
+% =====================================================================
+
+\begin{frame}{Two different questions about every function}
+  \begin{center}
+  \small
+  \begin{tabular}{p{2.2cm}p{4.6cm}p{6.4cm}}
+    \toprule
+    Function & \textbf{What} should it return? & \textbf{How} does it compute it? \\
+    \midrule
+    maximum   & the largest element         & walk through, remember the best so far \\
+    sort      & the same elements, in order & insertion sort, merge sort, \dots \\
+    search    & a position of the target    & look at every element; binary search \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item Usually \alert{one} ``what'' but \alert{many} ``hows''.
+    \item The ``what'' is \alert{short and obviously right}. The ``how'' is clever --- and may be wrong.
+  \end{itemize}
+  \begin{analogy}
+    ``What'' is the photo of the finished cake. ``How'' is the recipe.
+    You check a recipe by comparing its result with the photo.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{The ``what'' is a pure operator}
+  We already know how to write the ``what'': it is an \alert{operator} (lecture 3).
+\begin{lstlisting}
+\* m is the maximum of s:
+\*   it occurs in s, and no element of s is larger
+IsMaxOf(m, s) ==
+  /\ \E i \in 1..Len(s) : s[i] = m
+  /\ \A i \in 1..Len(s) : s[i] <= m
+\end{lstlisting}
+  \begin{itemize}
+    \item no variables, no loop, no \code{:=} --- just a yes/no question
+    \item it does not say \emph{how} to find \code{m}, only how to \emph{recognise} it
+    \item \code{IsMaxOf(4, <<3, 1, 4>>)} is \code{TRUE}; \code{IsMaxOf(3, <<3, 1, 4>>)} is \code{FALSE}
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{The pattern of today --- in three steps}
+  \begin{center}
+  \begin{tikzpicture}[node distance=1.0cm,
+      box/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners,minimum height=14mm,
+                  text width=3.4cm,align=center,font=\small}]
+    \node[box] (a) {\textbf{(a) WHAT}\\ a pure operator\\ \footnotesize(the spec)};
+    \node[box, right=of a] (b) {\textbf{(b) HOW}\\ a PlusCal algorithm\\ \footnotesize(the implementation)};
+    \node[box, right=of b, draw=tlaGreen, fill=tlaGreen!8] (c) {\textbf{(c) CHECK}\\ run (b) on \alert{all} inputs;\\ at the end: result = (a)?};
+    \draw[trans] (a) -- (b); \draw[trans] (b) -- (c);
+  \end{tikzpicture}
+  \end{center}
+  \vspace{0.5em}
+  \begin{keyidea}
+    Step (c) is where TLA+ beats a unit test: the input is a variable that starts in
+    \alert{every} possible value up to a size bound. TLC runs the algorithm for each one.
+  \end{keyidea}
+  \small We will repeat these three steps for \alert{every} example today.
+\end{frame}
+
+% =====================================================================
+\section{Example 1: the maximum of a sequence}
+% =====================================================================
+
+\begin{frame}[fragile]{Step (b): the ``how'' --- first try, one input}
+  \specfile{Max1\_OneInput.tla}
+\begin{lstlisting}[style=tiny]
+(*--algorithm max
+variables
+  input = <<3, 1, 4, 1, 2>>,
+  result = input[1],          \* start with the first element
+  i = 2;
+begin
+  Loop:
+    while i < Len(input) do
+      if input[i] > result then
+        result := input[i];
+      end if;
+      i := i + 1;
+    end while;
+  Check:
+    assert IsMaxOf(result, input);     \* step (c), for this one input
+end algorithm; *)
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{TLC is happy. Are we done?}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.      (abridged)
+\end{lstlisting}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \begin{itemize}
+      \item The algorithm finds \code{4}. Correct!
+      \item But we checked \alert{one} input.
+      \item That is exactly what a unit test does.
+    \end{itemize}
+    \column{0.45\textwidth}
+    \begin{pitfall}[Look closely]
+      Did you spot the bug in the loop condition?
+      Most people do not. Neither does this input.
+    \end{pitfall}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{keyidea}
+    One input = one test. We want TLC to try \alert{all} inputs (up to a size).
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Step (c): all sequences up to length $n$}
+  A helper operator that we will use all lecture long:
+\begin{lstlisting}
+\* all sequences over S with length 0, 1, ..., n
+SeqsUpTo(S, n) == UNION {[1..k -> S] : k \in 0..n}
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{[1..k -> S]}: all functions from positions \code{1..k} to values in \code{S}
+          = all sequences of length exactly \code{k} (lecture 3)
+    \item \code{UNION}: throw the sets for $k = 0, 1, \dots, n$ together
+  \end{itemize}
+  Example: \code|SeqsUpTo({1, 2}, 2)| is
+\begin{lstlisting}
+{ <<>>, <<1>>, <<2>>, <<1, 1>>, <<1, 2>>, <<2, 1>>, <<2, 2>> }
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{The same algorithm, all inputs}
+  \specfile{Max2\_AllInputs.tla}\quad (the loop is unchanged)
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=small]
+CONSTANTS Values, N
+
+SeqsUpTo(S, n) == ...
+IsMaxOf(m, s)  == ...
+
+\* max of <<>> makes no sense
+Pre(s) == Len(s) > 0
+
+(*--algorithm max
+variables
+  input \in {s \in SeqsUpTo(Values, N)
+                : Pre(s)},
+  result = input[1],
+  i = 2;
+...
+\end{lstlisting}
+    \column{0.4\textwidth}
+\begin{lstlisting}[style=cfg]
+\* EXPECT: assert
+SPECIFICATION Spec
+CONSTANTS
+  Values = {1, 2, 3}
+  N = 3
+\end{lstlisting}
+    \small
+    \begin{itemize}
+      \item \code{input} starts in \alert{every} non-empty sequence:
+            $3 + 9 + 27 = 39$ of them.
+      \item \code{Pre} filters out the inputs we do not care about.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{TLC finds the bug}
+\begin{lstlisting}[style=tlc]
+Error: The following behavior constitutes a counter-example:
+State 1: <Initial predicate>
+  input = <<1, 2>>   result = 1   i = 2   pc = "Loop"
+State 2: <Loop>
+  input = <<1, 2>>   result = 1   i = 2   pc = "Check"
+Assertion failed ... IsMaxOf(result, input)             (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item The input is \code{<<1, 2>>} (TLC may show another one with the same problem,
+          e.g.\ \code{<<2, 3>>}).
+    \item In state 2 the loop is already over: \code{2 < Len(<<1, 2>>)} is \code{FALSE}.
+    \item The \alert{last} element is never looked at. Classic off-by-one.
+  \end{itemize}
+  \begin{keyidea}
+    Our single test \texttt{<{}<3, 1, 4, 1, 2>{}>} had its maximum in the middle. TLC tried
+    the inputs we did not think of.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{The fix, and a second way to write step (c)}
+  \specfile{Max3\_Fixed.tla}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=small]
+  Loop:
+    while i <= Len(input) do
+      ...
+    end while;
+end algorithm; *)
+\* BEGIN TRANSLATION
+\* END TRANSLATION
+
+Correct ==
+  pc = "Done" => IsMaxOf(result, input)
+\end{lstlisting}
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=cfg]
+\* EXPECT: ok
+SPECIFICATION Spec
+INVARIANT Correct
+CONSTANTS
+  Values = {1, 2, 3}
+  N = 3
+\end{lstlisting}
+  \end{columns}
+  \begin{itemize}
+    \item Instead of an \code{assert} at the end we use an \alert{invariant}:
+          ``\emph{whenever} we are done, the result is right''.
+    \item \code{=>} (``implies''): in states where \code{pc # "Done"} it is trivially true.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Pre- and postconditions}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Precondition} \code{Pre(input)}
+    \begin{itemize}
+      \item what the \alert{caller} promises
+      \item we only generate inputs with \code{Pre}
+    \end{itemize}
+    \textbf{Postcondition} \code{Post(input, result)}
+    \begin{itemize}
+      \item what the \alert{algorithm} promises
+      \item checked when the algorithm is done
+    \end{itemize}
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=small]
+Pre(s) == Len(s) > 0
+Post(s, m) == IsMaxOf(m, s)
+
+variables
+  input \in {s \in ... : Pre(s)}
+  ...
+Correct ==
+  pc = "Done" => Post(input, result)
+\end{lstlisting}
+  \end{columns}
+  \begin{keyidea}
+    The contract: \alert{for every} input satisfying \texttt{Pre}, the result satisfies \texttt{Post}.
+    TLC checks the ``for every'' --- up to the size bound in the model.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{Example 2: contains duplicates?}
+% =====================================================================
+
+\begin{frame}[fragile]{(a) What: are there duplicates?}
+\begin{lstlisting}
+\* two different positions hold the same value
+HasDup(s) == \E i, j \in 1..Len(s) : i # j /\ s[i] = s[j]
+\end{lstlisting}
+  \begin{center}
+  \begin{tabular}{lc}
+    \toprule
+    Input & \texttt{HasDup} \\
+    \midrule
+    \texttt{<{}<1, 2, 1>{}>} & \yes \\
+    \texttt{<{}<1, 2, 3>{}>} & \no \\
+    \texttt{<{}<3, 3>{}>}    & \yes \\
+    \texttt{<{}<>{}>}        & \no \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \small Everyday use: ``was this e-mail address already registered?'',
+  ``did a ticket number get issued twice?''
+\end{frame}
+
+\begin{frame}[fragile]{(b) How, first version: remember what you have seen}
+  \specfile{Dup1\_Seen.tla}
+  \begin{columns}[T]
+    \column{0.58\textwidth}
+\begin{lstlisting}[style=tiny]
+variables
+  input \in SeqsUpTo(Values, N),
+  seen = {},
+  i = 1,
+  found = FALSE;
+begin
+  Loop:
+    while i <= Len(input) /\ ~found do
+      if input[i] \in seen then
+        found := TRUE;
+      else
+        seen := seen \union {input[i]};
+      end if;
+      i := i + 1;
+    end while;
+  Check:
+    assert found = HasDup(input);
+\end{lstlisting}
+    \column{0.38\textwidth}
+    \begin{itemize}
+      \item no precondition: \code{<<>>} is a fine input
+      \item stops early once a duplicate is found
+    \end{itemize}
+\begin{lstlisting}[style=tlc]
+No error has been found.
+              (abridged)
+\end{lstlisting}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{(b) How, second version: only compare neighbours}
+  \specfile{Dup2\_Neighbours.tla}\quad ``Faster --- no set needed!''
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=tiny]
+variables
+  input \in SeqsUpTo(Values, N),
+  i = 2,
+  found = FALSE;
+begin
+  Loop:
+    while i <= Len(input) do
+      if input[i] = input[i - 1] then
+        found := TRUE;
+      end if;
+      i := i + 1;
+    end while;
+  Check:
+    assert found = HasDup(input);
+\end{lstlisting}
+    \column{0.46\textwidth}
+\begin{lstlisting}[style=tlc]
+State 1: <Initial predicate>
+  input = <<1, 2, 1>>  i = 2
+State 2: <Loop>        i = 3
+State 3: <Loop>        i = 4
+State 4: <Loop>   pc = "Check"
+Assertion failed      (abridged)
+\end{lstlisting}
+    \small
+    \begin{itemize}
+      \item the two \code{1}s are not neighbours
+      \item TLC may pick e.g.\ \code{<<2, 3, 2>>} --- same shape
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Rescue by precondition: sorted inputs only}
+  \specfile{Dup3\_SortedOnly.tla}
+\begin{lstlisting}[style=small]
+IsSorted(s) == \A i, j \in 1..Len(s) : i < j => s[i] <= s[j]
+
+variables
+  input \in {s \in SeqsUpTo(Values, N) : IsSorted(s)},   \* only this line changed
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.      (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item In a sorted sequence equal values \alert{are} neighbours.
+    \item The neighbour check is \alert{correct} --- under a precondition.
+  \end{itemize}
+  \begin{keyidea}
+    ``Is this algorithm correct?'' is only half a question.
+    The full question: ``correct \alert{for which inputs}?'' The precondition is the answer,
+    and it belongs in the documentation of the function.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{Example 3: left-pad}
+% =====================================================================
+
+\begin{frame}{A famous tiny function}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \texttt{leftpad(c, n, s)}: put copies of the character \texttt{c} in front of
+    the string \texttt{s} until it has length \texttt{n}.
+    \vspace{0.5em}
+    \begin{center}
+    \begin{tabular}{lll}
+      \toprule
+      call & result \\
+      \midrule
+      \texttt{leftpad("\_", 5, "ab")}  & \texttt{"\_\_\_ab"} \\
+      \texttt{leftpad("\_", 2, "ab")}  & \texttt{"ab"} \\
+      \texttt{leftpad("\_", 1, "ab")}  & \texttt{"ab"} \quad (never cut!) \\
+      \texttt{leftpad("x", 3, "")}     & \texttt{"xxx"} \\
+      \bottomrule
+    \end{tabular}
+    \end{center}
+    \column{0.4\textwidth}
+    \begin{analogy}[Story]
+      In 2016 a left-pad package of about a dozen lines was removed from the
+      npm registry. Thousands of builds around the world broke.
+      Small functions matter.
+    \end{analogy}
+  \end{columns}
+  \small We model a string as a sequence of one-letter strings: \texttt{"ab"} becomes \texttt{<{}<"a", "b">{}>}.
+\end{frame}
+
+\begin{frame}[fragile]{(a) What: a postcondition as a list of facts}
+  \specfile{LeftPad.tla}
+\begin{lstlisting}[style=small]
+Max(a, b) == IF a > b THEN a ELSE b
+
+IsLeftPad(c, n, s, out) ==
+  LET pad == Len(out) - Len(s) IN
+  /\ Len(out) = Max(n, Len(s))                   \* 1. the right length
+  /\ \A i \in 1..pad : out[i] = c                \* 2. starts with c's
+  /\ \A i \in 1..Len(s) : out[pad + i] = s[i]    \* 3. ends with s
+\end{lstlisting}
+  \begin{itemize}
+    \item We do not say how to \emph{build} \code{out}. We list facts any correct answer has.
+    \item Each line is one sentence you could tell a colleague.
+    \item \code{LET pad == ... IN}: a local name (lecture 3).
+  \end{itemize}
+  \begin{tryit}
+    Check by hand: \texttt{IsLeftPad("\_", 5, <{}<"a","b">{}>, <{}<"\_","\_","\_","a","b">{}>)}.
+  \end{tryit}
+\end{frame}
+
+\begin{frame}[fragile]{(b) How, and (c) for three inputs at once}
+  \begin{columns}[T]
+    \column{0.52\textwidth}
+\begin{lstlisting}[style=small]
+CONSTANTS Chars, N
+
+(*--algorithm leftpad
+variables
+  c \in Chars,
+  n \in 0..N,
+  s \in SeqsUpTo(Chars, N),
+  out = s;
+begin
+  Pad:
+    while Len(out) < n do
+      out := <<c>> \o out;
+    end while;
+  Check:
+    assert IsLeftPad(c, n, s, out);
+end algorithm; *)
+\end{lstlisting}
+    \column{0.44\textwidth}
+    \begin{itemize}
+      \item \code{\o} (from \code{Sequences}) glues two sequences:
+            \code{<<1>> \o <<2, 3>> = <<1, 2, 3>>}
+      \item \alert{All three} inputs are nondeterministic.
+            TLC tries every combination.
+    \end{itemize}
+\begin{lstlisting}[style=cfg]
+\* EXPECT: ok
+CONSTANTS
+  Chars = {"a", "b"}
+  N = 3
+\end{lstlisting}
+    \small $2 \cdot 4 \cdot (1+2+4+8) = 120$ input combinations.
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Example 4: greatest common divisor --- does it stop?}
+% =====================================================================
+
+\begin{frame}[fragile]{(a) What: the greatest common divisor}
+  \specfile{Gcd1\_Euclid.tla}
+\begin{lstlisting}[style=small]
+Divides(d, x)        == x % d = 0
+CommonDivisors(x, y) == {d \in 1..Max(x, y) : Divides(d, x) /\ Divides(d, y)}
+Gcd(x, y) == CHOOSE d \in CommonDivisors(x, y) :
+               \A e \in CommonDivisors(x, y) : e <= d
+\end{lstlisting}
+  \begin{itemize}
+    \item Read it aloud: ``the common divisor that is at least as big as every other common divisor''.
+    \item \code{Gcd(12, 18) = 6}: common divisors are \texttt{\{1, 2, 3, 6\}}.
+    \item Very slow to compute --- \alert{that does not matter} for a spec. It only has to be obviously right.
+  \end{itemize}
+  \small Everyday use: reducing fractions ($\tfrac{12}{18} = \tfrac{2}{3}$), tiling a floor with
+  the biggest square tiles.
+\end{frame}
+
+\begin{frame}[fragile]{(b) How: Euclid's algorithm (by subtraction)}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=tiny]
+(*--fair algorithm euclid
+variables
+  x \in 1..N,
+  y \in 1..N,
+  a = x,
+  b = y;
+begin
+  Loop:
+    while a # b do
+      if a > b then
+        a := a - b;
+      else
+        b := b - a;
+      end if;
+    end while;
+  Check:
+    assert a = Gcd(x, y);
+end algorithm; *)
+\end{lstlisting}
+    \column{0.46\textwidth}
+    One run, \code{x = 12}, \code{y = 18}:
+    \begin{center}
+    \begin{tikzpicture}[node distance=2mm]
+      \node[snap] (s0) {a=12 b=18};
+      \node[snap, below=of s0] (s1) {a=12 b=6};
+      \node[snap, below=of s1] (s2) {a=6\ \ b=6};
+      \draw[trans] (s0) -- (s1); \draw[trans] (s1) -- (s2);
+    \end{tikzpicture}
+    \end{center}
+    \small
+    Subtracting the smaller number does not change the common divisors.
+    When \code{a = b}, that number is the answer.
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{A right answer is not enough: it must also \emph{arrive}}
+  \begin{itemize}
+    \item The \code{assert} only says: \emph{if} we reach \code{Check}, the answer is right.
+    \item An algorithm that loops forever never fails an \code{assert}!
+    \item Termination is a \alert{liveness} property (lecture 6): eventually we are done.
+  \end{itemize}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=small]
+\* after END TRANSLATION
+Terminates == <>(pc = "Done")
+\end{lstlisting}
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=cfg]
+\* EXPECT: ok
+SPECIFICATION Spec
+PROPERTY Terminates
+CONSTANT N = 6
+\end{lstlisting}
+  \end{columns}
+  \begin{pitfall}[Remember fairness]
+    Without \texttt{fair} TLC is allowed to simply \alert{stop} taking steps, so
+    \texttt{Terminates} fails even for a perfect algorithm. That is why we wrote
+    \texttt{--fair algorithm}.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{What if somebody passes 0?}
+  \specfile{Gcd2\_ZeroInput.tla}\quad (only the input ranges changed; no \code{assert})
+\begin{lstlisting}[style=small]
+  x \in 0..N,          \* 0 is now allowed
+  y \in 0..N,
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: Temporal properties were violated.
+State 1: <Initial predicate>
+  x = 0   y = 1   a = 0   b = 1   pc = "Loop"
+... then a = 0, b = 1 forever (stuttering)                  (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{a # b}, so we enter the loop. \code{b := b - 0} changes nothing.
+    \item The loop spins forever on the same state: \code{pc = "Done"} never happens.
+    \item TLC may show another pair, e.g.\ \code{x = 2}, \code{y = 0}.
+  \end{itemize}
+  \begin{keyidea}
+    \texttt{x, y \textbackslash in 1..N} was a \alert{precondition} for termination, too.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{Example 5: binary search --- and integer overflow}
+% =====================================================================
+
+\begin{frame}[fragile]{(a) What: find the target}
+  \specfile{BinSearch1.tla}
+\begin{lstlisting}[style=small]
+\* precondition
+IsSorted(s) == \A i, j \in 1..Len(s) : i < j => s[i] <= s[j]
+SortedSeqs  == {s \in SeqsUpTo(Values, N) : IsSorted(s)}
+
+\* postcondition: r is a position of t -- or 0 if t is not there
+Contains(s, t) == \E i \in 1..Len(s) : s[i] = t
+IsCorrect(s, t, r) ==
+  IF Contains(s, t) THEN r \in 1..Len(s) /\ s[r] = t
+                    ELSE r = 0
+\end{lstlisting}
+  \begin{itemize}
+    \item If the target occurs twice, \alert{any} of its positions is fine.
+          The spec allows several right answers --- that is normal.
+    \item Everyday use: looking up a word in a dictionary, a name in a phone book.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{(b) How: halve the search range every step}
+  \begin{columns}[T]
+    \column{0.6\textwidth}
+\begin{lstlisting}[style=tiny]
+(*--fair algorithm binsearch
+variables
+  seq \in SortedSeqs, target \in Values,
+  lo = 1, hi = Len(seq), m = 0, result = 0;
+begin
+  Search:
+    while lo <= hi /\ result = 0 do
+      m := (lo + hi) \div 2;
+      if seq[m] = target then
+        result := m;
+      elsif seq[m] < target then
+        lo := m + 1;
+      else
+        hi := m - 1;
+      end if;
+    end while;
+  Check: assert IsCorrect(seq, target, result);
+end algorithm; *)
+\end{lstlisting}
+    \column{0.37\textwidth}
+    \begin{itemize}
+      \item \code{\div}: integer division (rounds down)
+      \item the answer lies in \code{lo..hi}
+      \item \code{Terminates == <>(pc = "Done")} as before
+    \end{itemize}
+\begin{lstlisting}[style=cfg]
+\* EXPECT: ok
+SPECIFICATION Spec
+PROPERTY Terminates
+CONSTANTS
+  Values = {1, 2, 3}
+  N = 4
+\end{lstlisting}
+    \small Correct and terminating for every sorted sequence up to length 4.
+  \end{columns}
+\end{frame}
+
+\begin{frame}{A true story}
+  \begin{itemize}
+    \item 1986: Jon Bentley's book \emph{Programming Pearls} shows a binary search,
+          with a proof that it is correct.
+    \item Late 1990s: Java's standard library ships \texttt{Arrays.binarySearch} with the same idea.
+    \item 2006: Joshua Bloch reports: it \alert{crashes} on very large arrays.
+  \end{itemize}
+  \vspace{0.5em}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \centering
+    \texttt{int mid = (low + high) / 2;}\\[0.3em]
+    \small \texttt{low + high} can be larger than the biggest \texttt{int}
+    ($2^{31}-1$). It wraps around to a \alert{negative} number.
+    \column{0.45\textwidth}
+    \begin{pitfall}[Why TLC did not see it]
+      TLA+ integers are \alert{mathematical}: they never overflow.
+      If the machine has a limit, \emph{we} have to model it.
+    \end{pitfall}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Modelling overflow: a constant and an assert}
+  \specfile{BinSearch2\_Overflow.tla}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=small]
+CONSTANTS Values, N, MaxInt
+
+ASSUME N <= MaxInt  \* every index fits
+
+...
+  Search:
+    while lo <= hi /\ result = 0 do
+      assert lo + hi <= MaxInt;
+      m := (lo + hi) \div 2;
+      ...
+\end{lstlisting}
+    \column{0.4\textwidth}
+\begin{lstlisting}[style=cfg]
+\* EXPECT: assert
+SPECIFICATION Spec
+CONSTANTS
+  Values = {1, 2, 3}
+  N = 4
+  MaxInt = 6
+\end{lstlisting}
+  \end{columns}
+  \begin{itemize}
+    \item \code{MaxInt} plays the role of $2^{31}-1$, scaled down so TLC is fast.
+    \item The \code{assert} asks before every addition: ``would the real machine overflow here?''
+    \item \code{ASSUME}: the arrays themselves are \alert{not} too big (lecture 4).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{TLC finds the overflow}
+\begin{lstlisting}[style=tlc]
+State 1: <Initial predicate>
+  seq = <<1, 1, 2, 3>>   target = 3   lo = 1   hi = 4   m = 0   result = 0
+State 2: <Search>
+  seq = <<1, 1, 2, 3>>   target = 3   lo = 3   hi = 4   m = 2   result = 0
+Assertion failed ... lo + hi <= MaxInt                           (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item Step 1: \code{1 + 4 = 5} is fine; \code{seq[2] < 3}, so search the right half: \code{lo = 3}.
+    \item Step 2: \code{3 + 4 = 7 > MaxInt}. Overflow!
+    \item Needed: a \alert{long} sequence and a target in the \alert{right half}.
+          TLC may show a different sequence of length 4 with that property.
+  \end{itemize}
+  \begin{keyidea}
+    Exactly the real bug, in miniature: it hides until the array is big
+    \emph{and} the target is far to the right.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{The fix: never compute \texttt{lo + hi}}
+  \specfile{BinSearch3\_Fixed.tla}
+\begin{lstlisting}[style=small]
+      assert hi - lo <= MaxInt /\ lo + (hi - lo) \div 2 <= MaxInt;
+      m := lo + (hi - lo) \div 2;
+\end{lstlisting}
+  \begin{itemize}
+    \item Same value as \code{(lo + hi) \div 2} for mathematical integers.
+    \item But every intermediate result is at most \code{hi}, which fits.
+  \end{itemize}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.      (abridged)
+\end{lstlisting}
+  \small The \code{.cfg} again contains \code{PROPERTY Terminates}: the fix is correct,
+  terminates, and never overflows --- for all sorted sequences up to length 4.
+\end{frame}
+
+% =====================================================================
+\section{Example 6: sorting --- and weak specs}
+% =====================================================================
+
+\begin{frame}[fragile]{(a) What is ``sorted''? A first try}
+\begin{lstlisting}
+IsSorted(s) == \A i, j \in 1..Len(s) : i < j => s[i] <= s[j]
+\end{lstlisting}
+  ``The output of a sort function is sorted.'' Sounds complete. Is it?
+  \vspace{0.5em}
+  \begin{tryit}
+    Before the next slide: invent the \alert{laziest} function that always returns
+    a sorted result, no matter what the input is.
+  \end{tryit}
+\end{frame}
+
+\begin{frame}[fragile]{A cheating ``sort'' passes the check}
+  \specfile{Sort1\_Cheat.tla}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=small]
+variables
+  input \in SeqsUpTo(Values, N),
+  out = input;
+begin
+  Sort:
+    out := <<>>;   \* throw it all away
+  Check:
+    assert IsSorted(out);
+end algorithm; *)
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+No error has been found.  (abridged)
+\end{lstlisting}
+    \column{0.4\textwidth}
+    \begin{itemize}
+      \item The empty sequence \alert{is} sorted.
+      \item TLC is right. Our spec was too weak.
+    \end{itemize}
+    \begin{pitfall}[Green is not proof]
+      ``No error'' means: the algorithm meets \emph{the spec you wrote}.
+      Not: the algorithm does what you meant.
+    \end{pitfall}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{A stronger spec: sorted \emph{and} a permutation}
+  \specfile{Sort2\_StrongSpec.tla}
+\begin{lstlisting}[style=small]
+\* how often does v occur in s?        (needs EXTENDS FiniteSets)
+Count(s, v) == Cardinality({i \in 1..Len(s) : s[i] = v})
+
+\* same elements, same number of times, maybe in another order
+IsPermutationOf(a, b) == \A v \in Values : Count(a, v) = Count(b, v)
+...
+  Check:
+    assert IsSorted(out) /\ IsPermutationOf(out, input);
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+State 1: <Initial predicate>   input = <<1>>   out = <<1>>   pc = "Sort"
+State 2: <Sort>                input = <<1>>   out = <<>>    pc = "Check"
+Assertion failed                                         (abridged)
+\end{lstlisting}
+  \small Now the cheat is caught (on any non-empty input; TLC picks one of them).
+\end{frame}
+
+\begin{frame}[fragile]{(b) How: insertion sort}
+  \specfile{Sort3\_Insertion.tla}
+  \begin{columns}[T]
+    \column{0.68\textwidth}
+\begin{lstlisting}[style=tiny]
+variables input \in SeqsUpTo(Values, N),
+          out = input, i = 2, j = 0;
+begin
+  Outer:
+    while i <= Len(out) do
+      j := i;
+  Inner:
+      while j > 1 /\ out[j - 1] > out[j] do
+        out := [out EXCEPT ![j-1] = out[j], ![j] = out[j-1]];
+        j := j - 1;
+      end while;
+      i := i + 1;
+    end while;
+  Check:
+    assert IsSorted(out) /\ IsPermutationOf(out, input);
+end algorithm; *)
+\end{lstlisting}
+    \column{0.29\textwidth}
+    \small
+    \begin{itemize}
+      \item \code{Outer}: take the next element \code{out[i]}
+      \item \code{Inner}: swap it to the left while its left neighbour is bigger
+      \item \code{EXCEPT} with two updates = swap (lecture 3)
+      \item \code{while} needs a label, so \code{Inner:} is required
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Checking insertion sort}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=cfg]
+\* EXPECT: ok
+SPECIFICATION Spec
+CONSTANTS
+  Values = {1, 2, 3}
+  N = 4
+\end{lstlisting}
+    \column{0.5\textwidth}
+    \begin{analogy}
+      Sorting a hand of cards: take the next card and slide it left
+      until it is in the right place.
+    \end{analogy}
+  \end{columns}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.      (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item All $1 + 3 + 9 + 27 + 81 = 121$ sequences up to length 4, sorted and checked.
+    \item Including the nasty ones: \code{<<>>}, \code{<<2, 2, 2>>}, \code{<<3, 2, 1>>}, \dots
+  \end{itemize}
+  \begin{keyidea}
+    A useful habit: ask ``\alert{what is the dumbest program that satisfies my spec?}''
+    If that program is wrong, the spec is too weak.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{Choosing the bounds}
+% =====================================================================
+
+\begin{frame}{How big should the model be?}
+  Number of sequences of length $0..N$ over $|$\texttt{Values}$| = 3$:
+  \begin{center}
+  \begin{tabular}{rr}
+    \toprule
+    $N$ & inputs \\
+    \midrule
+    3 & 40 \\
+    4 & 121 \\
+    5 & 364 \\
+    8 & 9\,841 \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item Grows exponentially --- keep $N$ and \texttt{Values} small (lecture 4).
+    \item Good news: most bugs show up on \alert{small} inputs
+          (empty, one element, two equal elements, the target at the end, \dots).
+    \item Start small; increase the bounds while TLC still finishes in seconds.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Recap}
+  \begin{recap}
+    \begin{itemize}
+      \item \textbf{What} = a pure operator (spec); \textbf{how} = a PlusCal algorithm.
+      \item Check (b) against (a) for \alert{all} inputs:
+            \texttt{input \textbackslash in SeqsUpTo(Values, N)}, then \texttt{assert}
+            or invariant \texttt{pc = "Done" => Post(...)}.
+      \item \textbf{Precondition}: filters the inputs. \textbf{Postcondition}: checked at the end.
+      \item \textbf{Termination} is liveness: \texttt{<>(pc = "Done")} with a \texttt{fair algorithm}.
+      \item Machine limits (overflow) must be \alert{modelled}: a constant plus an \texttt{assert}.
+      \item A weak spec lets cheats pass. Ask for the dumbest program that satisfies it.
+    \end{itemize}
+  \end{recap}
+\end{frame}
+
+\begin{frame}{Exercises (1/3)}
+  \begin{tryit}[Exercise 1 --- left-pad off by one]
+    In \texttt{LeftPad.tla} change \texttt{Len(out) < n} to \texttt{Len(out) <= n}.
+    Predict which fact of \texttt{IsLeftPad} breaks first. Run TLC. Which input does it report?
+  \end{tryit}
+  \begin{tryit}[Exercise 2 --- unfair Euclid]
+    Remove the word \texttt{fair} from \texttt{Gcd1\_Euclid.tla}. What does TLC report for
+    \texttt{Terminates}? Explain the trace in one sentence.
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Exercises (2/3)}
+  \begin{tryit}[Exercise 3 --- forget the precondition]
+    In \texttt{BinSearch1.tla} replace \texttt{SortedSeqs} by \texttt{SeqsUpTo(Values, N)}.
+    Find the shortest counterexample TLC reports and explain why binary search goes wrong.
+  \end{tryit}
+  \begin{tryit}[Exercise 4 --- another cheat]
+    In \texttt{Sort1\_Cheat.tla} strengthen the spec to
+    \texttt{IsSorted(out) /\textbackslash\ Len(out) = Len(input)}.
+    Write a new cheating ``sort'' that still passes. (Hint: \texttt{CHOOSE}.)
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Exercises (3/3)}
+  \begin{tryit}[Exercise 5 --- how big must MaxInt be?]
+    In \texttt{BinSearch2\_Overflow.tla} increase \texttt{MaxInt} step by step.
+    For which value does TLC stop complaining (with \texttt{N = 4})? And for
+    \texttt{BinSearch3\_Fixed.tla}, how small can \texttt{MaxInt} be?
+  \end{tryit}
+  \begin{tryit}[Exercise 6 --- Euclid with remainders (harder)]
+    Copy \texttt{Gcd1\_Euclid.tla} and change the loop to the remainder version:
+    while \texttt{b \# 0}, set \texttt{t := b}, then \texttt{b := a \% b}, then \texttt{a := t}
+    (a helper variable \texttt{t}; all three assignments may stay in one step).
+    Check it against \texttt{Gcd} and \texttt{Terminates}. Does it now also work for
+    \texttt{x = 0} or \texttt{y = 0}? Adjust \texttt{Gcd} if needed.
+  \end{tryit}
+\end{frame}
+
+\end{document}

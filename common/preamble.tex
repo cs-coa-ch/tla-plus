@@ -1,0 +1,143 @@
+% =====================================================================
+%  Shared preamble for all TLA+ / PlusCal lectures.
+%  Usage (from a lecture directory):
+%      \documentclass[aspectratio=169,11pt]{beamer}
+%      \input{../common/preamble.tex}
+% =====================================================================
+
+\usetheme[progressbar=frametitle,numbering=fraction,block=fill]{metropolis}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{multicol}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,automata,shapes.geometric,fit,calc,backgrounds}
+\usepackage[most]{tcolorbox}
+\usepackage{fontawesome5}
+
+% ---------------------------------------------------------------------
+%  Colours
+% ---------------------------------------------------------------------
+\definecolor{tlaBlue}{HTML}{1F4E79}
+\definecolor{tlaGreen}{HTML}{2E7D32}
+\definecolor{tlaRed}{HTML}{C62828}
+\definecolor{tlaOrange}{HTML}{E65100}
+\definecolor{tlaGray}{HTML}{5F6368}
+\definecolor{tlaCodeBg}{HTML}{F5F7FA}
+\definecolor{tlaKeyword}{HTML}{6A1B9A}
+\definecolor{tlaComment}{HTML}{6A8759}
+\definecolor{tlaString}{HTML}{B35C00}
+
+\setbeamercolor{frametitle}{bg=tlaBlue,fg=white}
+\setbeamercolor{progress bar}{fg=tlaOrange,bg=tlaBlue!30}
+\setbeamercolor{alerted text}{fg=tlaRed}
+\setbeamercolor{example text}{fg=tlaGreen}
+
+% ---------------------------------------------------------------------
+%  Code listings: one language covering TLA+ and embedded PlusCal.
+%  We deliberately keep ASCII notation (\in, /\, \A ...) on the slides,
+%  because that is what students actually type.
+%  NOTE: "(*" is NOT treated as a comment start, because the whole
+%  PlusCal algorithm lives inside (*--algorithm ... *).
+% ---------------------------------------------------------------------
+\lstdefinelanguage{tlaplus}{
+  morekeywords={
+    % TLA+
+    MODULE,EXTENDS,CONSTANT,CONSTANTS,VARIABLE,VARIABLES,ASSUME,THEOREM,
+    LET,IN,IF,THEN,ELSE,CASE,OTHER,CHOOSE,DOMAIN,SUBSET,UNION,EXCEPT,
+    UNCHANGED,ENABLED,INSTANCE,WITH,LOCAL,RECURSIVE,LAMBDA,
+    TRUE,FALSE,BOOLEAN,
+    % PlusCal
+    algorithm,variables,variable,begin,end,if,then,else,elsif,while,do,
+    process,procedure,macro,call,return,goto,await,when,either,or,with,
+    skip,assert,print,define,fair,self},
+  sensitive=true,
+  morecomment=[l]{\\*},
+  morestring=[b]",
+  keepspaces=true,
+}
+
+\lstdefinelanguage{tlacfg}{
+  morekeywords={SPECIFICATION,INIT,NEXT,INVARIANT,INVARIANTS,PROPERTY,
+    PROPERTIES,CONSTANT,CONSTANTS,SYMMETRY,CHECK_DEADLOCK,CONSTRAINT,
+    VIEW,TRUE,FALSE},
+  sensitive=true,
+  morecomment=[l]{\\*},
+}
+
+\lstset{
+  language=tlaplus,
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{tlaKeyword}\bfseries,
+  commentstyle=\color{tlaComment}\itshape,
+  stringstyle=\color{tlaString},
+  backgroundcolor=\color{tlaCodeBg},
+  frame=single,
+  rulecolor=\color{tlaBlue!25},
+  framesep=3pt,
+  xleftmargin=4pt,
+  xrightmargin=4pt,
+  showstringspaces=false,
+  columns=fullflexible,
+  keepspaces=true,
+  tabsize=2,
+  escapeinside={(@}{@)},  % (@\alert{...}@) lets you highlight inside code
+  breaklines=true,
+}
+
+% Smaller code for dense slides
+\lstdefinestyle{small}{basicstyle=\ttfamily\footnotesize}
+\lstdefinestyle{tiny}{basicstyle=\ttfamily\scriptsize}
+% TLC / shell output
+\lstdefinestyle{tlc}{language={},
+  backgroundcolor=\color{black!85},basicstyle=\ttfamily\footnotesize\color{white},
+  rulecolor=\color{black}}
+% TLC model configuration (.cfg)
+\lstdefinestyle{cfg}{language=tlacfg}
+
+% ---------------------------------------------------------------------
+%  Boxes
+% ---------------------------------------------------------------------
+\tcbset{lecbox/.style={enhanced,boxrule=0.6pt,arc=2pt,left=4pt,right=4pt,
+  top=2pt,bottom=2pt,fonttitle=\bfseries\small,fontupper=\small}}
+
+\newtcolorbox{keyidea}[1][Key idea]{lecbox,colback=tlaBlue!5,colframe=tlaBlue,
+  title={\faKey\ #1}}
+\newtcolorbox{pitfall}[1][Pitfall]{lecbox,colback=tlaRed!5,colframe=tlaRed,
+  title={\faExclamationTriangle\ #1}}
+\newtcolorbox{tryit}[1][Try it yourself]{lecbox,colback=tlaGreen!5,colframe=tlaGreen,
+  title={\faKeyboard\ #1}}
+\newtcolorbox{analogy}[1][Everyday analogy]{lecbox,colback=tlaOrange!5,colframe=tlaOrange,
+  title={\faLightbulb\ #1}}
+\newtcolorbox{recap}[1][Recap]{lecbox,colback=tlaGray!8,colframe=tlaGray,
+  title={\faCheckCircle\ #1}}
+
+% ---------------------------------------------------------------------
+%  Small helpers
+% ---------------------------------------------------------------------
+% Inline code:  \code{x \in 1..3}   (only in [fragile] frames, never inside
+% another macro's argument such as \alert{} or a box title)
+\newcommand{\code}{\lstinline[basicstyle=\ttfamily,backgroundcolor={},frame=none]}
+% Reference to a spec file shipped with the lecture
+\newcommand{\specfile}[1]{{\footnotesize\color{tlaGray}\faFile*[regular]~\texttt{specs/#1}}}
+% Tick / cross for tables
+\newcommand{\yes}{{\color{tlaGreen}\faCheck}}
+\newcommand{\no}{{\color{tlaRed}\faTimes}}
+
+% A state ("snapshot") in a behaviour trace drawn as a small box (TikZ):
+%   \node[snap] (s0) {x = 1};  \node[badsnap] ...;  \draw[trans] (s0) -- (s1);
+% (Names avoid clashing with TikZ's own `state' (automata) and `step' keys.)
+\tikzset{
+  snap/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners=2pt,
+    font=\ttfamily\footnotesize,align=left,inner sep=3pt},
+  badsnap/.style={snap,draw=tlaRed,fill=tlaRed!8},
+  trans/.style={-{Latex[length=2mm]},thick,tlaGray},
+}
+
+\setlength{\parskip}{3pt}

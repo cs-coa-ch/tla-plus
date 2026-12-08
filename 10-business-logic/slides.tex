@@ -1,0 +1,859 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../common/preamble.tex}
+
+\title{Lecture 10: Business Logic}
+\subtitle{TLA+ and PlusCal --- a slow, practical introduction}
+\date{}
+\author{}
+
+% A box for requirements text, as the customer wrote it
+\newtcolorbox{requirement}[1][Requirements]{lecbox,colback=white,
+  colframe=tlaBlue!60!black,coltitle=white,title={\faClipboardList\ #1}}
+% Dialogue with the customer
+\newcommand{\cust}{\textbf{\color{tlaOrange}\faUserTie\ Librarian:}~}
+\newcommand{\you}{\textbf{\color{tlaBlue}\faUser\ You:}~}
+% Amended text inside a requirement
+\newcommand{\amend}[1]{{\color{tlaGreen}\textbf{#1}}}
+
+\tikzset{
+  story/.style={snap,font=\scriptsize,align=center,text width=2.3cm,minimum height=1.1cm},
+  badstory/.style={story,draw=tlaRed,fill=tlaRed!8},
+}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{frame}{Where we are}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{You already know}
+    \begin{itemize}
+      \item processes, \texttt{either}, \texttt{with}, \texttt{await} (L2, L5)
+      \item sets, functions, sequences, \texttt{define} (L2--L3)
+      \item model values, \texttt{CONSTANTS} (L4)
+      \item invariants, \texttt{\textasciitilde>}, \texttt{fair process} (L6)
+      \item the state machine recipe (L9)
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Today}
+    \begin{itemize}
+      \item no new TLA+ syntax
+      \item a new \alert{way of working}: from written requirements
+            to a spec --- and back to the customer
+    \end{itemize}
+    \begin{keyidea}
+      Today the bugs are not in code. They are in the \alert{requirements}.
+    \end{keyidea}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Today's goals}
+  \begin{enumerate}
+    \item Turn a written requirement into \alert{invariants} and \alert{liveness properties}.
+    \item Model one feature at a time, \alert{re-check everything} after each feature.
+    \item Read an error trace as a \alert{question to the customer}.
+    \item Amend the requirement, not just the code.
+    \item Running example: a town library --- checkout, holds, expiry, limits.
+  \end{enumerate}
+  \vspace{0.5em}
+  \begin{keyidea}
+    The main output of modelling business logic is not a spec.
+    It is a list of \alert{better questions} for the people who own the rules.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{What is business logic?}
+% =====================================================================
+
+\begin{frame}{Business logic = rules about people, money and things}
+  \begin{center}
+  \begin{tabular}{ll}
+    \toprule
+    Domain & A typical rule \\
+    \midrule
+    Library   & ``A person may borrow at most 10 books.'' \\
+    Bank      & ``An account may be overdrawn by at most 500 CHF.'' \\
+    Airline   & ``A seat is sold at most once; overbooking up to 5\,\%.'' \\
+    Insurance & ``A claim is paid only after it was approved.'' \\
+    Webshop   & ``A voucher can be used once per customer.'' \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item Each rule looks simple on its own.
+    \item Bugs appear where rules \alert{interact}, or where a situation was \alert{never thought of}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{The method}
+  \begin{center}
+  \begin{tikzpicture}[node distance=6mm and 9mm,
+      box/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners,minimum height=9mm,
+        text width=2.3cm,align=center,font=\small}]
+    \node[box] (r) {written\\requirement};
+    \node[box, right=of r] (m) {model the\\feature};
+    \node[box, right=of m] (p) {invariants +\\liveness};
+    \node[box, right=of p] (t) {run TLC};
+    \node[box, below=of t, draw=tlaOrange, fill=tlaOrange!8] (q) {error trace =\\a question};
+    \node[box, left=of q, draw=tlaOrange, fill=tlaOrange!8] (c) {ask the\\customer};
+    \node[box, left=of c, draw=tlaGreen, fill=tlaGreen!8] (a) {amend the\\requirement};
+    \draw[trans] (r) -- (m); \draw[trans] (m) -- (p); \draw[trans] (p) -- (t);
+    \draw[trans] (t) -- (q); \draw[trans] (q) -- (c); \draw[trans] (c) -- (a);
+    \draw[trans] (a) -| (r);
+    \node[above=1mm of t, font=\scriptsize] {no error? $\Rightarrow$ next feature};
+  \end{tikzpicture}
+  \end{center}
+  \begin{enumerate}
+    \item First model the requirement \alert{exactly as written} --- even if you suspect a gap.
+    \item Keep \alert{all} properties of earlier features: they are your regression tests.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{Our customer: the town library}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Four features, in this order}
+    \begin{enumerate}
+      \item checkout and return
+      \item holds (reservations)
+      \item expiry of holds
+      \item a limit per person
+    \end{enumerate}
+    \column{0.47\textwidth}
+    \textbf{A small model}
+    \begin{itemize}
+      \item 3 people: \texttt{p1, p2, p3}
+      \item 2 books: \texttt{b1, b2}
+      \item both as \alert{model values} (L4)
+      \item limit: 1 book (later)
+    \end{itemize}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{analogy}
+    You do not need 50\,000 books to find out that two rules contradict each other.
+    Most requirement bugs already show up with 2 or 3 of everything.
+  \end{analogy}
+\end{frame}
+
+% =====================================================================
+\section{Feature 1: checkout and return}
+% =====================================================================
+
+\begin{frame}{The requirement}
+  \begin{requirement}[Feature 1 --- as written by the library]
+    \textbf{R1.1} A person can borrow a book that is on the shelf.\\
+    \textbf{R1.2} A borrowed book is returned to the shelf.
+  \end{requirement}
+  \textbf{Who does what?} Every step needs an \emph{actor} (a process):
+  \begin{center}
+  \begin{tabular}{lll}
+    \toprule
+    Step & Actor & Process \\
+    \midrule
+    borrow (R1.1) & the person & \texttt{process person \textbackslash in People} \\
+    return (R1.2) & ``the loan ends'' & \texttt{process book \textbackslash in Books} \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \small One process \emph{per book} for returns: later, ``every loan ends'' will be
+  a fairness assumption about exactly these processes.
+\end{frame}
+
+\begin{frame}[fragile]{The state: who has which book?}
+  \specfile{Library1\_Checkout.tla}
+\begin{lstlisting}[style=small]
+CONSTANTS People, Books
+
+variables
+  borrowed = [p \in People |-> {}];     \* books each person has at home
+define
+  Loaned  == UNION {borrowed[p] : p \in People}
+  OnShelf == Books \ Loaned
+end define;
+\end{lstlisting}
+  \begin{itemize}
+    \item \code|borrowed[p1] = {b2}|: person \code{p1} has book \code{b2} at home.
+    \item \code{Loaned}: all books at someone's home. \code{OnShelf}: all the others.
+    \item We store \emph{who has what} and \alert{compute} the shelf --- so the two can never disagree.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The two actors}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+\begin{lstlisting}[style=tiny]
+\* People act when they like (no fairness).
+process person \in People
+begin
+  Act:
+    while TRUE do
+      \* R1.1 borrow a book from the shelf
+      with b \in OnShelf do
+        borrowed[self] :=
+          borrowed[self] \union {b};
+      end with;
+    end while;
+end process;
+\end{lstlisting}
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=tiny]
+\* One process per book:
+\* "the loan of this book ends".
+process book \in Books
+begin
+  Clock:
+    while TRUE do
+      \* R1.2 the book comes back
+      with p \in {q \in People :
+                  self \in borrowed[q]} do
+        borrowed[p] :=
+          borrowed[p] \ {self};
+      end with;
+    end while;
+end process;
+\end{lstlisting}
+  \end{columns}
+  \small
+  \code{with b \in OnShelf}: if the shelf is empty, the step simply cannot happen (L2).
+  In \code{book}, \code{self} is the book; the \code{with} finds the person who has it.
+\end{frame}
+
+\begin{frame}[fragile]{From requirement to properties}
+\begin{lstlisting}[style=small]
+TypeOK == borrowed \in [People -> SUBSET Books]
+
+\* A book is never with two people at the same time.
+NoDoubleLoan ==
+  \A p, q \in People : p /= q => borrowed[p] \intersect borrowed[q] = {}
+
+\* Every borrowed book eventually comes back.
+BooksComeBack == \A b \in Books : (b \in Loaned) ~> (b \notin Loaned)
+\end{lstlisting}
+  \begin{columns}[T]
+    \column{0.36\textwidth}
+\begin{lstlisting}[style=cfg,basicstyle=\ttfamily\scriptsize]
+SPECIFICATION Spec
+CONSTANTS People = {p1, p2, p3}
+          Books = {b1, b2}
+INVARIANT TypeOK
+INVARIANT NoDoubleLoan
+PROPERTY  BooksComeBack
+\end{lstlisting}
+    \column{0.6\textwidth}
+    \small
+    \begin{itemize}
+      \item \code{NoDoubleLoan}: nobody wrote it down --- it is ``obvious''.
+            \alert{Write obvious rules down anyway.}
+      \item \code{BooksComeBack}: the \emph{purpose} of R1.2, as a liveness property (L6).
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{TLC: a book can stay away forever}
+\begin{lstlisting}[style=tlc]
+Error: Temporal properties were violated.            (one possible trace)
+State 1: <Initial predicate>  borrowed = (p1 :> {}   @@ p2 :> {} @@ p3 :> {})
+State 2: <Act>                borrowed = (p1 :> {b1} @@ p2 :> {} @@ p3 :> {})
+State 3: Stuttering                                              (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item The invariants hold. The \alert{liveness} property fails.
+    \item \code{p1} borrows \code{b1} --- and then nothing happens, ever. Nothing in R1
+          forces a book to come back: the \code{book} processes are not \code{fair}.
+    \item \code|(p1 :> {b1} @@ ...)| is how TLC prints a function: ``\code{p1} maps to \code|{b1}|, and \dots''.
+  \end{itemize}
+  \begin{keyidea}
+    Do not ``fix'' this by adding \texttt{fair} on your own. It is a \alert{question}:
+    is a person allowed to keep a book forever?
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Talking to the customer}
+  \you Can a person keep a book forever?\\
+  \cust No! The loan period is three weeks. After that we send reminders, and in
+  the end we collect the book.\\
+  \you So every loan ends at some point --- even if we do not know when?\\
+  \cust Exactly.
+  \begin{requirement}[Feature 1 --- amended]
+    \textbf{R1.1} A person can borrow a book that is on the shelf.\\
+    \textbf{R1.2} A borrowed book is returned to the shelf.\\
+    \amend{R1.3 Every loan ends eventually.}
+  \end{requirement}
+  \specfile{Library2\_LoanPeriod.tla}\quad
+  \code{fair process book \in Books} \ $\Rightarrow$\ TLC: no error.
+\end{frame}
+
+\begin{frame}{Fairness is a requirement}
+  \begin{itemize}
+    \item R1.3 became \alert{one word} in the spec: \texttt{fair}.
+    \item The person processes stay \alert{unfair}: people may never borrow anything --- that is fine.
+    \item The book processes are \alert{fair}: ``time passes, loans end''.
+  \end{itemize}
+  \begin{keyidea}
+    Every \texttt{fair} in a spec is an \alert{assumption about the world}.
+    It belongs in the requirements document, in words the customer understands.
+  \end{keyidea}
+  \begin{tryit}
+    Which other processes in your own systems would you mark \texttt{fair}?
+    Which must \emph{not} be fair (users, attackers, the network)?
+  \end{tryit}
+\end{frame}
+
+% =====================================================================
+\section{Feature 2: holds}
+% =====================================================================
+
+\begin{frame}{The requirement}
+  \begin{requirement}[Feature 2 --- as written by the library]
+    \textbf{R2.1} A person can place a hold on a book that is not on the shelf.\\
+    \textbf{R2.2} When a book with holds comes back, it is kept on the hold shelf
+                  for the first person in its hold queue.\\
+    \textbf{R2.3} That person can pick it up (and then has borrowed it).
+  \end{requirement}
+  \begin{center}
+  \begin{tikzpicture}[node distance=17mm]
+    \node[snap] (s) {on the shelf};
+    \node[snap, right=of s] (h) {at p1's home};
+    \node[snap, right=of h] (r) {on the hold shelf\\for p2};
+    \node[snap, right=of r] (h2) {at p2's home};
+    \draw[trans] (s) -- node[below,font=\scriptsize]{p1 borrows} (h);
+    \draw[trans] (h) -- node[below,font=\scriptsize]{loan ends} (r);
+    \draw[trans] (r) -- node[below,font=\scriptsize]{p2 picks up} (h2);
+  \end{tikzpicture}
+  \end{center}
+  \small The life of one book, when \texttt{p2} has placed a hold on it.
+\end{frame}
+
+\begin{frame}[fragile]{New state: queues and the hold shelf}
+  \specfile{Library3\_Holds.tla}
+\begin{lstlisting}[style=tiny]
+CONSTANTS People, Books, NoOne        \* NoOne: a model value, "nobody"
+variables
+  borrowed    = [p \in People |-> {}],    \* books at each person's home
+  holds       = [b \in Books |-> <<>>],   \* hold queue of each book
+  reservedFor = [b \in Books |-> NoOne];  \* who may pick it up
+define
+  Loaned   == UNION {borrowed[p] : p \in People}
+  Reserved == {b \in Books : reservedFor[b] /= NoOne}
+  OnShelf  == Books \ (Loaned \union Reserved)
+  InQueue(p, b) == \E i \in 1..Len(holds[b]) : holds[b][i] = p
+end define;
+\end{lstlisting}
+  \begin{itemize}
+    \item A hold queue is a \alert{sequence}: first come, first served.
+    \item \code{NoOne} is a model value (\code{NoOne = NoOne} in the \code{.cfg}):
+          a placeholder that is different from every person.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The person, with two new branches}
+\begin{lstlisting}[style=tiny]
+process person \in People
+begin
+  Act:
+    while TRUE do
+      either   \* R1.1 borrow a book from the shelf
+        with b \in OnShelf do
+          borrowed[self] := borrowed[self] \union {b};
+        end with;
+      or       \* R2.1 place a hold on a book that is not on the shelf
+        with b \in Books \ OnShelf do
+          holds[b] := Append(holds[b], self);
+        end with;
+      or       \* R2.3 pick up a book reserved for me
+        with b \in {c \in Books : reservedFor[c] = self} do
+          reservedFor[b] := NoOne;
+          borrowed[self] := borrowed[self] \union {b};
+        end with;
+      end either;
+    end while;
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{The book: give it to the first in line}
+\begin{lstlisting}[style=small]
+fair process book \in Books          \* R1.3 every loan ends eventually
+begin
+  Clock:
+    while TRUE do
+      \* R1.2 the loan ends, the book comes back ...
+      with p \in {q \in People : self \in borrowed[q]} do
+        borrowed[p] := borrowed[p] \ {self};
+        if holds[self] /= <<>> then    \* R2.2 ... for the first in line
+          reservedFor[self] := Head(holds[self]);
+          holds[self] := Tail(holds[self]);
+        end if;
+      end with;
+    end while;
+end process;
+\end{lstlisting}
+  \small
+  Order matters inside one step: \code{Head(holds[self])} is read \emph{before}
+  \code{holds[self]} is shortened.
+\end{frame}
+
+\begin{frame}[fragile]{What is a hold queue \emph{for}?}
+  Nobody wrote it down, but the purpose is clear: people \alert{waiting} for a book.
+\begin{lstlisting}[style=small]
+\* What a hold queue is for: people waiting for a book they do not have.
+NobodyWaitsForOwnBook ==
+  \A p \in People, b \in Books :
+     InQueue(p, b) => b \notin borrowed[p] /\ reservedFor[b] /= p
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: Invariant NobodyWaitsForOwnBook is violated.     (a trace like this)
+State 1: <Initial predicate>  all books on the shelf, all queues empty
+State 2: <Act>                borrowed[p1] = {b1}
+State 3: <Act>                holds[b1] = <<p1>>                 (simplified)
+\end{lstlisting}
+  \small
+  Two steps: \code{p1} borrows \code{b1}, then places a hold on \code{b1}.
+  R2.1 allows it: \code{b1} is not on the shelf.
+\end{frame}
+
+\begin{frame}{Talking to the customer}
+  \you Can a person place a hold on a book they have at home?\\
+  \cust Why would anyone\dots\ oh. To get it again right after returning it ---
+  an endless loan! No, that must not be possible.\\
+  \you And a hold on a book that is already reserved for you? Two holds on the same book?\\
+  \cust No and no.
+  \begin{requirement}[R2.1 --- amended]
+    A person can place a hold on a book that is not on the shelf\amend{, that they do not
+    have, that is not reserved for them, and whose queue they are not in yet.}
+  \end{requirement}
+  \begin{pitfall}[Why ``not twice'' matters for TLC, too]
+    Without it, \texttt{p2} can join the same queue again and again: the queue grows
+    forever and the state space is \alert{infinite}. TLC would never finish.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{The amended rule in the spec}
+  \specfile{Library4\_HoldsFixed.tla}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+\begin{lstlisting}[style=small]
+CanHold(p, b) ==     \* in define
+  /\ b \notin OnShelf
+  /\ b \notin borrowed[p]
+  /\ reservedFor[b] /= p
+  /\ ~InQueue(p, b)
+\end{lstlisting}
+    \column{0.48\textwidth}
+\begin{lstlisting}[style=small]
+or  \* R2.1 place a hold
+  with b \in {c \in Books :
+              CanHold(self, c)} do
+    holds[b] :=
+      Append(holds[b], self);
+  end with;
+\end{lstlisting}
+  \end{columns}
+  \begin{itemize}
+    \item One conjunct per sentence of the requirement: easy to review with the customer.
+    \item TLC: all invariants hold now. Time for the \alert{liveness} side of holds.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Does a hold ever help?}
+\begin{lstlisting}[style=small]
+\* Everyone in a hold queue eventually gets the book reserved for them.
+EveryHoldIsServed ==
+  \A p \in People, b \in Books : InQueue(p, b) ~> (reservedFor[b] = p)
+\end{lstlisting}
+  \vspace{-0.3em}
+  TLC: \alert{temporal property violated}. A behaviour like this:
+  \begin{center}
+  \begin{tikzpicture}[node distance=3mm]
+    \node[story] (a) {p1 borrows b1};
+    \node[story, right=of a] (b) {p2 places a hold on b1};
+    \node[story, right=of b] (c) {b1 comes back: reserved for p2};
+    \node[story, right=of c] (d) {p1 places a hold on b1};
+    \node[badstory, right=of d] (e) {p2 never comes.\\p1 waits forever};
+    \draw[trans] (a)--(b); \draw[trans] (b)--(c); \draw[trans] (c)--(d); \draw[trans] (d)--(e);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item The people processes are not fair: \code{p2} may simply never come.
+    \item The book is stuck on the hold shelf. Everyone behind \code{p2} \alert{starves}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Talking to the customer}
+  \you What happens if the person at the front never picks up the book?\\
+  \cust That happens all the time! People forget. That is why we only keep it for 7 days.\\
+  \you That rule was not in the document.\\
+  \cust It is so obvious to us that we forgot to write it down\dots
+  \vspace{0.5em}
+  \begin{keyidea}
+    The trace did not tell us \emph{what} the rule should be. It told us
+    \alert{which question to ask}. The answer was ``a feature we already have,
+    but nobody wrote down''.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{Feature 3: expiry of holds}
+% =====================================================================
+
+\begin{frame}{The requirement --- and how to model time}
+  \begin{requirement}[Feature 3 --- as written by the library]
+    \textbf{R3} If a reserved book is not picked up within 7 days, the reservation
+    expires and the book goes back to the shelf.
+  \end{requirement}
+  \textbf{How do we model ``7 days''?} We do not need a clock:
+  \begin{itemize}
+    \item The \emph{expiry} is just a step that \alert{may} happen while the book is reserved.
+    \item The person may pick the book up first --- or not. TLC tries both orders.
+    \item The step belongs to the \alert{fair} \texttt{book} process: time passes, so
+          an uncollected reservation does expire eventually.
+  \end{itemize}
+  \begin{analogy}
+    TLC does not care \emph{how long} 7 days are --- only \emph{what can happen before} they are over.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{Expiry, exactly as written}
+  \specfile{Library5\_Expiry.tla}
+\begin{lstlisting}[style=tiny]
+fair process book \in Books          \* R1.3, R3: time passes
+begin
+  Clock:
+    while TRUE do
+      either   \* R1.2 the loan ends, the book comes back ...
+        with p \in {q \in People : self \in borrowed[q]} do
+          ...                          \* (as before)
+        end with;
+      or       \* R3 a reservation that is not picked up expires ...
+        await reservedFor[self] /= NoOne;
+        reservedFor[self] := NoOne;    \* ... and the book goes back to the shelf
+      end either;
+    end while;
+end process;
+\end{lstlisting}
+  \small The book process is now a small \alert{state machine} (L9): two arrows, one \code{either}.
+\end{frame}
+
+\begin{frame}[fragile]{The purpose of the queue, once more}
+\begin{lstlisting}[style=small]
+\* If people are waiting for a book, it is not on the open shelf.
+NoWaitingForShelfBook == \A b \in OnShelf : holds[b] = <<>>
+\end{lstlisting}
+  TLC: \alert{invariant violated}. A trace like this:
+  \begin{center}
+  \begin{tikzpicture}[node distance=3mm]
+    \node[story] (a) {p1 borrows b1};
+    \node[story, right=of a] (b) {p2, then p3 place holds on b1};
+    \node[story, right=of b] (c) {b1 comes back: reserved for p2};
+    \node[story, right=of c] (d) {7 days pass: reservation expires};
+    \node[badstory, right=of d] (e) {b1 on the open shelf, p3 still waiting};
+    \draw[trans] (a)--(b); \draw[trans] (b)--(c); \draw[trans] (c)--(d); \draw[trans] (d)--(e);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item Anybody can now take \code{b1} from the shelf --- \code{p3} waited for nothing.
+    \item R3 is correct \emph{for a book with one hold}. It forgot the \emph{others} in the queue.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Talking to the customer, and the fix}
+  \you R3 says the book goes back to the shelf. Even if others are waiting?\\
+  \cust No, of course it goes to the next person in line.
+  \begin{requirement}[R3 --- amended]
+    If a reserved book is not picked up within 7 days, the reservation expires\amend{;
+    the book is reserved for the next person in the queue, or} goes back to the shelf
+    \amend{if nobody is waiting}.
+  \end{requirement}
+  \specfile{Library6\_ExpiryFixed.tla}
+\begin{lstlisting}[style=tiny]
+      or       \* R3 a reservation that is not picked up expires ...
+        await reservedFor[self] /= NoOne;
+        if holds[self] /= <<>> then    \* ... the next in line gets it
+          reservedFor[self] := Head(holds[self]);  holds[self] := Tail(holds[self]);
+        else                           \* ... or it goes back to the shelf
+          reservedFor[self] := NoOne;
+        end if;
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{TLC: everything holds}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.       (abridged)
+\end{lstlisting}
+  \begin{center}
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    Requirement & Property & Kind \\
+    \midrule
+    (obvious)    & \texttt{NoDoubleLoan}           & invariant \\
+    R2 (purpose) & \texttt{NobodyWaitsForOwnBook}  & invariant \\
+    R2 (purpose) & \texttt{NoWaitingForShelfBook}  & invariant \\
+    (obvious)    & \texttt{ReservedIsNotLoaned}    & invariant \\
+    R1.3         & \texttt{BooksComeBack}          & liveness \\
+    R2 + R3      & \texttt{EveryHoldIsServed}      & liveness \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \small Why does \texttt{EveryHoldIsServed} hold now? A waiting person's book is either
+  at someone's home (the loan ends, R1.3) or on the hold shelf (it expires, R3) ---
+  and both pass the book to the \emph{next} person in the queue.
+\end{frame}
+
+% =====================================================================
+\section{Feature 4: a limit per person}
+% =====================================================================
+
+\begin{frame}[fragile]{The requirement}
+  \begin{requirement}[Feature 4 --- as written by the library]
+    \textbf{R4} A person may borrow at most 10 books at a time.
+  \end{requirement}
+  \begin{itemize}
+    \item With 2 books in the model, 10 would never be reached. We use a constant:
+\begin{lstlisting}[style=small]
+CONSTANTS People, Books, NoOne, Limit       \* .cfg: Limit = 1
+WithinLimit == \A p \in People : Cardinality(borrowed[p]) <= Limit
+\end{lstlisting}
+    \item \code{Limit = 1} with 2 books: the limit actually \alert{bites}.
+          (\code{Cardinality} needs \code{EXTENDS FiniteSets}.)
+    \item The developer reads ``borrow'' and adds a guard to the \emph{borrow} branch:
+  \end{itemize}
+\begin{lstlisting}[style=small]
+      either   \* R1.1 borrow a book from the shelf (R4: below the limit)
+        await Cardinality(borrowed[self]) < Limit;
+        with b \in OnShelf do ...
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{TLC: two books via the hold shelf}
+  \specfile{Library7\_Limit.tla}\quad TLC: invariant \texttt{WithinLimit} \alert{violated}.
+  A trace like this:
+  \begin{center}
+  \begin{tikzpicture}[node distance=3mm]
+    \node[story] (a) {p2 borrows b2};
+    \node[story, right=of a] (b) {p1 places a hold on b2};
+    \node[story, right=of b] (c) {p1 borrows b1\\(1 book: ok)};
+    \node[story, right=of c] (d) {b2 comes back: reserved for p1};
+    \node[badstory, right=of d] (e) {p1 picks up b2:\\p1 has 2 books};
+    \draw[trans] (a)--(b); \draw[trans] (b)--(c); \draw[trans] (c)--(d); \draw[trans] (d)--(e);
+  \end{tikzpicture}
+  \end{center}
+  \you Does picking up a reserved book count as borrowing?\\
+  \cust Of course! It \emph{is} a loan.
+  \begin{keyidea}
+    The requirement used a word (``borrow'') that meant more to the customer than to the developer.
+    TLC found the \alert{second path} into the same state.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{The fix --- and a promise from the customer}
+  \specfile{Library8\_LimitPickup.tla}
+\begin{lstlisting}[style=small]
+      or       \* R2.3 pick up a book reserved for me (R4: below the limit)
+        await Cardinality(borrowed[self]) < Limit;
+        with b \in {c \in Books : reservedFor[c] = self} do ...
+\end{lstlisting}
+  \cust And remember: when your reserved book arrives, we send you an SMS
+  ``\emph{your book is ready, come and get it}''.\\
+  \you So a reserved book can always be picked up? Let us check that, too:
+\begin{lstlisting}[style=small]
+\* "When your reserved book arrives, you can pick it up."
+ReservedCanPickUp ==
+  \A b \in Reserved : Cardinality(borrowed[reservedFor[b]]) < Limit
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{TLC: the person at the front cannot take the book}
+  TLC: invariant \texttt{ReservedCanPickUp} \alert{violated}. A trace like this:
+  \begin{center}
+  \begin{tikzpicture}[node distance=3mm]
+    \node[story] (a) {p1 borrows b1};
+    \node[story, right=of a] (b) {p2 borrows b2};
+    \node[story, right=of b] (c) {p1 places a hold on b2};
+    \node[badstory, right=of c] (d) {b2 comes back: reserved for p1 --- at the limit};
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item \code{p1} gets the SMS, comes to the library --- and is \alert{not allowed} to take the book.
+    \item Two rules contradict each other: ``\emph{the first in line gets it}'' (R2.2)
+          and ``\emph{at most 1 book}'' (R4).
+    \item This is not a coding error. No code can satisfy both. Someone has to \alert{decide}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{The customer's first idea}
+  \cust Simple: people at their limit may not place holds.\\[0.3em]
+  \specfile{Library9\_NoHoldAtLimit.tla}\quad (hold branch also guarded by
+  \texttt{Cardinality(borrowed[self]) < Limit})\\[0.3em]
+  TLC: \texttt{ReservedCanPickUp} \alert{still violated}:
+  \begin{center}
+  \begin{tikzpicture}[node distance=3mm]
+    \node[story] (a) {p2 borrows b2};
+    \node[story, right=of a] (b) {p1 places a hold on b2\\(0 books: allowed)};
+    \node[story, right=of b] (c) {p1 borrows b1};
+    \node[badstory, right=of c] (d) {b2 comes back: reserved for p1 --- at the limit};
+  \end{tikzpicture}
+  \end{center}
+  \begin{keyidea}
+    The ``obvious fix'' only blocks \emph{one} order of events. TLC tries
+    \alert{all} orders: hold first, borrow later.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{Options for the customer}
+  \footnotesize
+  \begin{tabular}{p{4.3cm}p{4.3cm}p{4.3cm}}
+    \toprule
+    Option & Good & Bad \\
+    \midrule
+    A. Skip people at their limit; reserve for the next one &
+      the book moves on quickly & a person at the limit may wait very long; complex rule \\
+    B. Keep the reservation; it expires as usual (R3) &
+      simple; already in the model; the person can return a book in time &
+      the SMS ``come and get it'' can be misleading \\
+    C. Allow 1 extra book for holds &
+      always pick-up-able & breaks R4; the limit is really 11 \\
+    \bottomrule
+  \end{tabular}
+
+
+  \cust We take B --- and the system shows a warning when someone at the limit places a hold.
+  \begin{requirement}[R4 --- amended]
+    A person may have at most 10 books at a time\amend{, borrowed from the shelf or picked up.}\\
+    \amend{R4.2 A person at the limit keeps their place in the queue. If they cannot pick
+    up the book in time, the reservation expires as usual (R3). The system warns them.}
+  \end{requirement}
+\end{frame}
+
+\begin{frame}[fragile]{The final model}
+  \specfile{Library10\_Final.tla}\quad same code as \texttt{Library8},
+  \texttt{ReservedCanPickUp} is \alert{no longer a requirement}.
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=cfg,basicstyle=\ttfamily\scriptsize]
+SPECIFICATION Spec
+CONSTANTS People = {p1, p2, p3}
+          Books = {b1, b2}  NoOne = NoOne  Limit = 1
+INVARIANT TypeOK
+INVARIANT NoDoubleLoan
+INVARIANT ReservedIsNotLoaned
+INVARIANT NobodyWaitsForOwnBook
+INVARIANT NoWaitingForShelfBook
+INVARIANT WithinLimit
+PROPERTY BooksComeBack
+PROPERTY EveryHoldIsServed
+\end{lstlisting}
+    \column{0.47\textwidth}
+\begin{lstlisting}[style=tlc]
+Model checking completed.
+No error has been found.   (abridged)
+\end{lstlisting}
+    \begin{itemize}
+      \item Every property of features 1--3 is still checked: \alert{regression tests}.
+      \item Dropping a property is fine --- if it is a \emph{decision}, written into
+            the requirements.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{What did we really produce?}
+% =====================================================================
+
+\begin{frame}{The real output: better requirements}
+  \begin{requirement}[Library requirements --- after modelling]
+    \footnotesize
+    \textbf{R1.1} A person can borrow a book that is on the shelf.
+    \textbf{R1.2} A borrowed book is returned to the shelf.
+    \amend{R1.3 Every loan ends eventually.}\\
+    \textbf{R2.1} A person can place a hold on a book that is not on the shelf\amend{, that they
+    do not have, that is not reserved for them, and whose queue they are not in yet.}\\
+    \textbf{R2.2} When a book with holds comes back, it is kept on the hold shelf for the
+    first person in its hold queue. \textbf{R2.3} That person can pick it up.\\
+    \textbf{R3} If a reserved book is not picked up within 7 days, the reservation expires\amend{;
+    the book is reserved for the next person in the queue, or} goes back to the shelf
+    \amend{if nobody is waiting.}\\
+    \textbf{R4} A person may have at most 10 books at a time\amend{, borrowed from the shelf
+    or picked up.} \amend{R4.2 A person at the limit keeps their place in the queue; the
+    reservation expires as usual. The system warns them.}
+  \end{requirement}
+  \small Green = found by modelling: six questions, in four short features.
+\end{frame}
+
+\begin{frame}{The questions we asked}
+  \begin{enumerate}
+    \item Can a person keep a book forever?
+    \item Can a person place a hold on a book they already have?
+    \item What happens if the first person in the queue never picks the book up?
+    \item When a reservation expires, does the book go to the shelf even if others are waiting?
+    \item Does picking up a reserved book count as borrowing?
+    \item What if the first person in line is at their limit?
+  \end{enumerate}
+  \begin{keyidea}
+    Every one of these came from an \alert{error trace}. None of them needed the
+    customer to read TLA+. A good question shows a \alert{concrete story}:
+    ``Ann borrows b1, then places a hold on b1\dots''
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{Tips for modelling business logic}
+  \begin{itemize}
+    \item \textbf{One feature at a time.} Model it as written, check, discuss, amend, re-check.
+    \item \textbf{Keep old properties.} They catch features that break earlier promises.
+    \item \textbf{Name properties after requirements} (comments like \texttt{\textbackslash* R2.1}),
+          so you can trace every check back to a sentence.
+    \item \textbf{Write the ``obvious'' rules down} (\texttt{NoDoubleLoan}). Obvious to whom?
+    \item \textbf{Small models}: 2--3 people, 2 books, limit 1. Make constants small enough
+          that limits \emph{bite}.
+    \item \textbf{Every \texttt{fair} is an assumption}: put it into the requirements in words.
+    \item \textbf{Retell traces as stories} with names when you talk to the customer.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Recap}
+  \begin{recap}
+    \begin{itemize}
+      \item Business-logic bugs are gaps and contradictions in \alert{requirements}.
+      \item Each requirement becomes invariants (``never'') and liveness properties (``eventually'').
+            The \emph{purpose} of a feature is often the best property.
+      \item Every step needs an actor: people (unfair) and time (fair).
+      \item An error trace is a \alert{question} for the customer --- the fix is an amended requirement.
+      \item ``Obvious'' fixes often block only one order of events. Re-check after every change.
+      \item The main output: \alert{better questions} and a better requirements document.
+    \end{itemize}
+  \end{recap}
+\end{frame}
+
+\begin{frame}{Exercises (1/2)}
+  \begin{tryit}[Exercise 1 --- the obvious rule (easy)]
+    In \texttt{Library2\_LoanPeriod.tla}, let a person also \emph{return} a book voluntarily
+    (a new branch in \texttt{person}). Which properties still hold? Why?
+  \end{tryit}
+  \begin{tryit}[Exercise 2 --- the forgotten guard]
+    In \texttt{Library4\_HoldsFixed.tla}, remove the line \texttt{/\textbackslash\ \textasciitilde InQueue(p, b)}
+    from \texttt{CanHold}. Add an invariant ``nobody is twice in the same queue''.
+    How long is the shortest trace?
+  \end{tryit}
+  \begin{tryit}[Exercise 3 --- more people]
+    Run \texttt{Library6\_ExpiryFixed.tla} with 2 and with 4 people. How does the number
+    of distinct states grow? Does the result change?
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Exercises (2/2)}
+  \begin{tryit}[Exercise 4 --- a new feature: renewals]
+    The library wants: ``\emph{A person can renew a loan, unless someone has placed a hold on
+    the book.}'' Model renewal as a step that may happen \emph{instead of} the loan ending.
+    Does \texttt{BooksComeBack} still hold? Which question do you ask the customer?
+  \end{tryit}
+  \begin{tryit}[Exercise 5 --- option A (harder)]
+    Implement option A in \texttt{Library10\_Final.tla}: when a book comes back, it is reserved
+    for the first person in the queue who is \emph{below} the limit. Which properties
+    hold? What must happen when \emph{everybody} in the queue is at the limit?
+  \end{tryit}
+\end{frame}
+
+\end{document}

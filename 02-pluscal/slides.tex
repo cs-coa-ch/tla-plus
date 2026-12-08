@@ -1,0 +1,1009 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../common/preamble.tex}
+
+\title{Lecture 2: PlusCal}
+\subtitle{TLA+ and PlusCal --- a slow, practical introduction}
+\date{}
+\author{}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{frame}{Where we are}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{What you already know}
+    \begin{itemize}
+      \item state, behaviour, invariant (lecture 0)
+      \item \texttt{variables}, \texttt{:=}, \texttt{if}, \texttt{while}, \texttt{assert}
+      \item \texttt{x \textbackslash in S}: many initial states (lecture 1)
+      \item invariants in the \texttt{.cfg} file
+      \item labels = steps; \texttt{process} (taster)
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{What was a bit hand-wavy}
+    \begin{itemize}
+      \item Which \alert{values} can a variable hold?
+      \item What exactly can I write in an expression?
+      \item Where do I need a label, and why?
+      \item How else can I say ``any of these''?
+    \end{itemize}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{keyidea}
+    Today we slow down and learn the language properly, one piece at a time.
+    Lots of tiny examples: \emph{expression} $\Rightarrow$ \emph{value}.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{Today's goals}
+  After this lecture you can
+  \begin{enumerate}
+    \item read and write the layout of a spec file;
+    \item use the basic values: \alert{integers, strings, booleans, sets, sequences, structures};
+    \item write the statements \texttt{:=}, \texttt{skip}, \texttt{if/elsif/else}, \texttt{while}, \texttt{assert};
+    \item place \alert{labels} correctly and explain what a step is;
+    \item express choice with \alert{nondeterminism}: \texttt{\textbackslash in}, \texttt{either/or}, \texttt{with};
+    \item avoid repetition with a \texttt{macro}.
+  \end{enumerate}
+  \vspace{0.3em}
+  \small Examples: counter, coin \& dice, max of a sequence, shopping cart,
+  coffee machine, queue at a counter. All in \texttt{02-pluscal/specs/}.
+\end{frame}
+
+% =====================================================================
+\section{The layout of a spec}
+% =====================================================================
+
+\begin{frame}[fragile]{Anatomy of a spec file}
+\begin{lstlisting}[style=small]
+---- MODULE Counter ----           (@\color{tlaGray}\ $\leftarrow$ 1. header: name = file name@)
+\* A comment: everything after \* to the end of the line.
+EXTENDS Integers                   (@\color{tlaGray}\ $\leftarrow$ 2. imports@)
+
+(*--algorithm counter              (@\color{tlaGray}\ $\leftarrow$ 3. the PlusCal algorithm@)
+variables count = 0;
+begin
+  Count:
+    while count < 3 do count := count + 1; end while;
+end algorithm; *)
+\* BEGIN TRANSLATION                (@\color{tlaGray}\ $\leftarrow$ 4. generated TLA+ goes here@)
+\* END TRANSLATION
+
+CountOK == count \in 0..3          (@\color{tlaGray}\ $\leftarrow$ 5. your definitions (invariants)@)
+====                               (@\color{tlaGray}\ $\leftarrow$ 6. end of module@)
+\end{lstlisting}
+  \specfile{Counter.tla}\quad Always the same six parts, always in this order.
+\end{frame}
+
+\begin{frame}[fragile]{Which module do I need to \texttt{EXTENDS}?}
+  \begin{center}
+  \begin{tabular}{ll}
+    \toprule
+    Module & Gives you \\
+    \midrule
+    \texttt{Integers}  & numbers, \texttt{+ - * \textbackslash div \% \^{}}, \texttt{< <= > >=}, \texttt{..} \\
+    \texttt{Sequences} & \texttt{Len}, \texttt{Append}, \texttt{Head}, \texttt{Tail}, \texttt{\textbackslash o} \\
+    \texttt{TLC}       & \texttt{assert}, \texttt{print} \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item Several at once: \texttt{EXTENDS Integers, Sequences, TLC}
+    \item Sets, strings, booleans, \texttt{=}, \texttt{\textbackslash in} are built in: no import needed.
+    \item Forgot one? The translator or TLC complains about an \emph{unknown operator}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{How to try out an expression}
+  We want to play with values. Trick: a spec that only \code{assert}s things.
+  \specfile{EvalNumbers.tla}
+\begin{lstlisting}[style=small]
+(*--algorithm eval_numbers
+begin
+  Eval:
+    assert 2 + 3 * 4 = 14;
+    assert 7 \div 2 = 3;
+    print 6 * 7;               \* shows 42 in the TLC output
+end algorithm; *)
+\end{lstlisting}
+  \begin{itemize}
+    \item All asserts true $\Rightarrow$ TLC says ``No error has been found''.
+    \item Change one value $\Rightarrow$ TLC says which assertion failed.
+    \item \code{print} \emph{expr} shows a value. Handy for exploring --- but it does not \emph{check} anything.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{Values}
+% =====================================================================
+
+\begin{frame}[fragile]{Integers}
+  \specfile{EvalNumbers.tla}\qquad Read $\Rightarrow$ as ``evaluates to''.
+\begin{lstlisting}
+2 + 3 * 4        (@$\Rightarrow$@)  14          * before +, as usual
+(2 + 3) * 4      (@$\Rightarrow$@)  20
+7 - 10           (@$\Rightarrow$@)  -3          negative numbers are fine
+7 \div 2         (@$\Rightarrow$@)  3           integer division
+7 % 2            (@$\Rightarrow$@)  1           remainder
+2^10             (@$\Rightarrow$@)  1024        power
+\end{lstlisting}
+  \begin{itemize}
+    \item Only \alert{whole numbers}. There is no \code{3.5} --- and no \code{/} operator.
+    \item Need money with cents? Count in \alert{cents}: 3.50 CHF $\to$ \code{350}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Integers: two surprises}
+\begin{lstlisting}
+(-7) \div 2      (@$\Rightarrow$@)  -4          rounds DOWN (Python: -7 // 2)
+(-7) % 2         (@$\Rightarrow$@)  1           never negative
+\end{lstlisting}
+  \begin{itemize}
+    \item In C and Java, \texttt{-7 / 2} is \texttt{-3} and \texttt{-7 \% 2} is \texttt{-1}. TLA+ behaves like Python.
+    \item Write the parentheses: \code{-7 \div 2} means \code{-(7 \div 2)} = \code{-3}.
+  \end{itemize}
+  \begin{pitfall}[When does this matter?]
+    Only when you model negative numbers with \texttt{\textbackslash div} or \texttt{\%}.
+    If your real code is in C or Java, your model may compute something different from your code!
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{Booleans and comparisons}
+  \specfile{EvalBooleansStrings.tla}
+\begin{lstlisting}
+3 < 5            (@$\Rightarrow$@)  TRUE
+2 = 3            (@$\Rightarrow$@)  FALSE      = compares (like == in C)
+2 /= 3           (@$\Rightarrow$@)  TRUE       /= means "not equal"
+2 # 3            (@$\Rightarrow$@)  TRUE       # is the same as /=
+\end{lstlisting}
+  \begin{itemize}
+    \item The two boolean values are written \code{TRUE} and \code{FALSE} (capitals).
+    \item A comparison \emph{is} a value: you can store it, \code{sunny = TRUE}, and test it, \code{if sunny then}.
+    \item ``and'', ``or'', ``not'': \code{/\}, \code{\/}, \code{~} --- we use them properly in lecture 3.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Strings}
+\begin{lstlisting}
+"Alice" = "Alice"    (@$\Rightarrow$@)  TRUE
+"Alice" = "alice"    (@$\Rightarrow$@)  FALSE      case matters
+"" /= " "            (@$\Rightarrow$@)  TRUE       empty string vs. a space
+\end{lstlisting}
+  \begin{itemize}
+    \item Strings use \alert{double quotes}: \code{"red"}. Single quotes are not strings.
+    \item In specs, strings are mostly \alert{labels for things}: \code{"on"}, \code{"heads"}, \code{"espresso"}.
+    \item Compare them with \code{=} and \code{/=}. Do not try \code{<} on strings.
+  \end{itemize}
+  \begin{pitfall}[Comparing apples and oranges]
+    \texttt{1 = "one"} is not \texttt{FALSE} --- TLC stops with an \emph{error}:
+    it refuses to compare a number with a string.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{Sets: a bag of distinct values, no order}
+  \specfile{EvalSets.tla}
+\begin{lstlisting}
+{1, 2, 3} = {3, 2, 1}      (@$\Rightarrow$@)  TRUE     order does not matter
+{1, 1, 2} = {1, 2}         (@$\Rightarrow$@)  TRUE     duplicates disappear
+2 \in {1, 2, 3}            (@$\Rightarrow$@)  TRUE     "is an element of"
+5 \notin {1, 2, 3}         (@$\Rightarrow$@)  TRUE     "is not an element of"
+{}                                          the empty set
+\end{lstlisting}
+  \begin{analogy}
+    A set is like the list of guests at a party: each person is either invited or not.
+    Writing someone twice does not invite them twice. The order of the list does not matter.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{Sets: ranges, and sets of anything}
+\begin{lstlisting}
+1..4                       (@$\Rightarrow$@)  {1, 2, 3, 4}
+3..1                       (@$\Rightarrow$@)  {}             nothing from 3 up to 1
+"red" \in {"red", "blue"}  (@$\Rightarrow$@)  TRUE
+{1, 2} \in {{1, 2}, {3}}   (@$\Rightarrow$@)  TRUE           sets can contain sets
+{} = {{}}                  (@$\Rightarrow$@)  FALSE          a box in a box: not empty
+\end{lstlisting}
+  \begin{itemize}
+    \item Where do sets show up? Everywhere ``any of these'' is meant:
+          \code{amount \in 1..6}, \code|coin \in {"heads", "tails"}|.
+    \item Union, intersection, filtering, \dots: lecture 3.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Quiz: evaluate!}
+  What is the value? (Answers on click.)
+\begin{lstlisting}
+{2, 1} = {1, 2, 2}
+4 \in 1..3
+0..0
+{"a", "b"} = {"b", "a", "a"}
+\end{lstlisting}
+  \pause
+\begin{lstlisting}
+TRUE        same elements
+FALSE       1..3 = {1, 2, 3}
+{0}         from 0 up to 0
+TRUE        order and duplicates do not matter
+\end{lstlisting}
+  \begin{tryit}
+    Add these four as \texttt{assert}s to \texttt{EvalSets.tla} and let TLC confirm your answers.
+  \end{tryit}
+\end{frame}
+
+\begin{frame}[fragile]{Sequences: an ordered list}
+  \specfile{EvalSequences.tla}\qquad with \code{letters = <<"a", "b", "c">>}
+\begin{lstlisting}
+letters[1]                 (@$\Rightarrow$@)  "a"          the FIRST element is [1]
+letters[3]                 (@$\Rightarrow$@)  "c"
+Len(letters)               (@$\Rightarrow$@)  3
+<<>>                                        the empty sequence
+<<1, 2>> = <<2, 1>>        (@$\Rightarrow$@)  FALSE        order matters
+<<1, 1>> = <<1>>           (@$\Rightarrow$@)  FALSE        duplicates matter
+\end{lstlisting}
+  \begin{itemize}
+    \item Written with double angle brackets \code{<<} \dots\ \code{>>}.
+    \item Need \code{EXTENDS Sequences} for \code{Len} and friends.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Sequences: the useful operators}
+\begin{lstlisting}
+Append(letters, "d")       (@$\Rightarrow$@)  <<"a", "b", "c", "d">>     add at the end
+Head(letters)              (@$\Rightarrow$@)  "a"                        first element
+Tail(letters)              (@$\Rightarrow$@)  <<"b", "c">>               all but the first
+<<1, 2>> \o <<3, 4>>       (@$\Rightarrow$@)  <<1, 2, 3, 4>>             glue together
+\end{lstlisting}
+  \begin{keyidea}
+    These are \alert{values}, not commands. \texttt{Append(letters, "d")} does \emph{not}
+    change \texttt{letters} --- just like \texttt{x + 1} does not change \texttt{x}.
+    To change the variable:\quad \texttt{letters := Append(letters, "d");}
+  \end{keyidea}
+  \small Queue in one line: join at the back with \texttt{Append}, leave at the front with \texttt{Tail}.
+\end{frame}
+
+\begin{frame}[fragile]{Pitfall: sequences start at 1}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{Python, C, Java}
+\begin{lstlisting}[language={}]
+letters = ["a", "b", "c"]
+letters[0]   # "a"
+letters[2]   # "c"
+letters[3]   # error
+\end{lstlisting}
+    \column{0.48\textwidth}
+    \textbf{TLA+ / PlusCal}
+\begin{lstlisting}
+letters = <<"a", "b", "c">>
+letters[1]   \* "a"
+letters[3]   \* "c"
+letters[0]   \* error!
+\end{lstlisting}
+  \end{columns}
+  \begin{pitfall}[Off by one]
+    Valid indexes are \texttt{1..Len(s)}. A loop starts with \texttt{i = 1} and runs
+    \texttt{while i <= Len(s)}. \texttt{s[0]} and \texttt{Head(<{}<>{}>)} make TLC stop with an error.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{Tuples: short sequences of mixed values}
+  A tuple is just a sequence --- used for ``a few values that belong together''.
+\begin{lstlisting}
+person = <<"Alice", 42>>
+person[1]                  (@$\Rightarrow$@)  "Alice"
+person[2]                  (@$\Rightarrow$@)  42
+\end{lstlisting}
+  \begin{itemize}
+    \item You have already seen tuples in TLC traces: \code{amount = <<3, 4>>} (lecture 1).
+    \item Drawback: what was \code{person[2]} again? Age? Room number?
+          $\to$ Better: give the parts \alert{names}. Next slide.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Structures: values with named fields}
+  \specfile{EvalStructures.tla}\qquad with \code{apple = [name |-> "apple", price |-> 2]}
+\begin{lstlisting}
+apple.name                 (@$\Rightarrow$@)  "apple"
+apple.price                (@$\Rightarrow$@)  2
+apple = [price |-> 2, name |-> "apple"]     (@$\Rightarrow$@)  TRUE   (field order)
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{[field |-> value, ...]} builds a structure. Read \code{|->} as ``maps to''.
+    \item \code{r.field} reads a field. Like a \texttt{struct} in C, or a dict in Python.
+    \item PlusCal can change \alert{one field}: \code{apple.price := 3;}
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Putting it together: a shopping cart}
+  \specfile{ShoppingCart.tla}
+\begin{lstlisting}[style=small]
+variables
+  cart = << [name |-> "apple", price |-> 2],
+            [name |-> "bread", price |-> 3],
+            [name |-> "milk",  price |-> 1] >>,
+  total = 0,
+  i = 1;
+\end{lstlisting}
+\begin{lstlisting}
+cart[2]                    (@$\Rightarrow$@)  [name |-> "bread", price |-> 3]
+cart[2].name               (@$\Rightarrow$@)  "bread"
+cart[1].price + cart[2].price              (@$\Rightarrow$@)  5
+Len(cart)                  (@$\Rightarrow$@)  3
+\end{lstlisting}
+  \small A sequence of structures: the most common shape of data in specs. We will finish this example soon.
+\end{frame}
+
+\begin{frame}{ASCII vs.\ pretty-printed}
+  You \alert{type} ASCII. Books, papers, and the PDF view of the tools \alert{show} symbols.
+  \vspace{0.2em}
+  \begin{center}\small
+  \begin{tabular}{llll@{\hspace{2em}}llll}
+    \toprule
+    Type & Shown & Meaning & & Type & Shown & Meaning \\
+    \midrule
+    \texttt{\textbackslash in}    & $\in$      & element of        & & \texttt{/\textbackslash}  & $\land$ & and \\
+    \texttt{\textbackslash notin} & $\notin$   & not element of    & & \texttt{\textbackslash/}  & $\lor$  & or \\
+    \texttt{/=} or \texttt{\#}    & $\neq$     & not equal         & & \texttt{\textasciitilde}  & $\lnot$ & not \\
+    \texttt{<=}                   & $\leq$     & at most           & & \texttt{=>}               & $\Rightarrow$ & implies \\
+    \texttt{>=}                   & $\geq$     & at least          & & \texttt{\textbackslash A} & $\forall$ & for all \\
+    \texttt{<{}< >{}>}                & $\langle\ \rangle$ & sequence  & & \texttt{\textbackslash E} & $\exists$ & exists \\
+    \texttt{|->}                  & $\mapsto$  & maps to           & & \texttt{\textbackslash union} & $\cup$ & union \\
+    \texttt{\textbackslash div}   & $\div$     & integer division  & & \texttt{\textbackslash o} & $\circ$ & concatenate \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \small Left half: today. Right half: mostly lecture 3. Keep this slide as a cheat sheet.
+\end{frame}
+
+% =====================================================================
+\section{Statements}
+% =====================================================================
+
+\begin{frame}[fragile]{Pitfall: \texttt{=} vs.\ \texttt{:=}}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{\texttt{=}} \alert{compares} (or gives a start value)
+\begin{lstlisting}[style=small]
+variables count = 0;    \* start value
+if count = 3 then ...   \* comparison
+CountOK == count \in 0..3
+\end{lstlisting}
+    \column{0.48\textwidth}
+    \textbf{\texttt{:=}} \alert{changes} a variable
+\begin{lstlisting}[style=small]
+count := count + 1;
+letters := Append(letters, "d");
+apple.price := 3;
+\end{lstlisting}
+  \end{columns}
+  \begin{pitfall}[Classic mistakes]
+    \begin{itemize}
+      \item \texttt{count = count + 1;} as a statement: the translator rejects it.
+      \item \texttt{if count := 3 then}: also rejected.
+      \item \texttt{==} is neither: it \emph{defines} a name (\texttt{CountOK == ...}). Lecture 3.
+    \end{itemize}
+  \end{pitfall}
+  \small Compared to C: TLA+ \texttt{=} is C \texttt{==}, and TLA+ \texttt{:=} is C \texttt{=}.
+\end{frame}
+
+\begin{frame}[fragile]{Assignment and a loop: the counter}
+  \specfile{Counter.tla}
+  \begin{columns}[c]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=small]
+variables count = 0;
+begin
+  Count:
+    while count < 3 do
+      count := count + 1;
+    end while;
+end algorithm; *)
+...
+CountOK == count \in 0..3
+\end{lstlisting}
+    \column{0.45\textwidth}
+    \begin{itemize}
+      \item \code{while} \emph{cond} \code{do} \dots\ \code{end while;}
+      \item each round of the loop = one step (the label \code{Count})
+      \item \code{CountOK} holds in all 5 states: count = 0, 1, 2, 3 and then ``Done''.
+    \end{itemize}
+  \end{columns}
+  \begin{center}
+  \begin{tikzpicture}[node distance=6mm]
+    \node[snap] (a) {count = 0};
+    \node[snap, right=of a] (b) {count = 1};
+    \node[snap, right=of b] (c) {count = 2};
+    \node[snap, right=of c] (d) {count = 3};
+    \node[snap, right=of d] (e) {count = 3\\pc = "Done"};
+    \draw[trans] (a)--(b); \draw[trans] (b)--(c); \draw[trans] (c)--(d); \draw[trans] (d)--(e);
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{if} / \texttt{elsif} / \texttt{else}, and \texttt{skip}}
+  \specfile{Weather.tla}\quad with \code{temp = 15}, \code{raining = FALSE}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=small]
+  Decide:
+    if temp < 10 then
+      advice := "coat";
+    elsif temp < 20 then
+      advice := "jacket";
+    else
+      advice := "t-shirt";
+    end if;
+\end{lstlisting}
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=small]
+  Rain:
+    if raining then
+      umbrella := TRUE;
+    else
+      skip;      \* do nothing
+    end if;
+  Check:
+    assert advice = "jacket";
+\end{lstlisting}
+  \end{columns}
+  \begin{itemize}
+    \item The first true condition wins; \code{elsif} and \code{else} are optional.
+    \item Spelled \code{elsif} --- not \texttt{elseif}, not \texttt{else if}.
+    \item \code{skip;} does nothing. Here we could also leave out the \code{else}; \code{skip} makes ``nothing happens'' explicit.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{while} over a sequence: the biggest number}
+  \specfile{MaxOfSeq.tla}
+  \begin{columns}[T]
+    \column{0.52\textwidth}
+\begin{lstlisting}[style=small]
+variables
+  seq = <<3, 7, 2>>,
+  i = 1,
+  biggest = 0;
+begin
+  Loop:
+    while i <= Len(seq) do
+      if seq[i] > biggest then
+        biggest := seq[i];
+      end if;
+      i := i + 1;
+    end while;
+  Check:
+    assert biggest = 7;
+\end{lstlisting}
+    \column{0.45\textwidth}
+    \small
+    \begin{tabular}{cccl}
+      \toprule
+      state & \texttt{i} & \texttt{biggest} & \texttt{pc} \\
+      \midrule
+      1 & 1 & 0 & Loop \\
+      2 & 2 & 3 & Loop \\
+      3 & 3 & 7 & Loop \\
+      4 & 4 & 7 & Loop \\
+      5 & 4 & 7 & Check \\
+      6 & 4 & 7 & Done \\
+      \bottomrule
+    \end{tabular}
+    \vspace{0.3em}
+
+    TLC: no error. In state 4 the loop condition \code{4 <= 3} is false.
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{assert}, and finishing the shopping cart}
+  \specfile{ShoppingCart.tla}
+  \begin{columns}[T]
+    \column{0.52\textwidth}
+\begin{lstlisting}[style=small]
+begin
+  Discount:
+    cart[3].price := 0;  \* free milk
+  Sum:
+    while i <= Len(cart) do
+      total := total + cart[i].price;
+      i := i + 1;
+    end while;
+  Check:
+    assert total = 5;
+end algorithm; *)
+\end{lstlisting}
+    \column{0.45\textwidth}
+    \begin{itemize}\small
+      \item \code{cart[3].price := 0;} changes one field of one element. The rest of \code{cart} stays.
+      \item \code{assert} \emph{expr}: TLC stops with an error if \emph{expr} is \code{FALSE}.
+      \item Needs \code{EXTENDS TLC}.
+    \end{itemize}
+  \end{columns}
+  \begin{tryit}
+    Remove the \texttt{Discount} step. What is \texttt{total} now? Fix the \texttt{assert} and check.
+  \end{tryit}
+\end{frame}
+
+% =====================================================================
+\section{Labels}
+% =====================================================================
+
+\begin{frame}{Why do labels exist?}
+  \begin{itemize}
+    \item TLC explores \alert{states}. It must know where one state ends and the next begins.
+    \item A \textbf{step} = everything from one label up to the next label.
+    \item A step happens \alert{all at once} (atomically). Nobody sees the states ``in the middle''.
+    \item Invariants are checked \alert{between} steps --- not inside one.
+  \end{itemize}
+  \begin{columns}[c]
+    \column{0.55\textwidth}
+    \begin{analogy}
+      A label is a ``photo point'' on a film strip: between two photos, a lot may happen,
+      but the film only shows the photos.
+    \end{analogy}
+    \column{0.4\textwidth}
+    \small
+    \textbf{Why should you care?}
+    \begin{itemize}
+      \item fewer labels = fewer states
+      \item but: each label is a \alert{promise} that the real system can do that much at once
+      \item lecture 1: wrong labels hid a race!
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{One step or two? A click counter}
+  A web page counts clicks \emph{and} keeps a log of them. Invariant: \code{Len(log) = count}.
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \specfile{ClickOneStep.tla}
+\begin{lstlisting}[style=small]
+  Click:
+    while count < 2 do
+      count := count + 1;
+      log := Append(log, "click");
+    end while;
+\end{lstlisting}
+    \centering \yes\ TLC: no error
+    \column{0.48\textwidth}
+    \specfile{ClickTwoSteps.tla}
+\begin{lstlisting}[style=small]
+  Click:
+    while count < 2 do
+      count := count + 1;
+  Log:
+      log := Append(log, "click");
+    end while;
+\end{lstlisting}
+    \centering \no\ TLC: \code{LogMatches} violated
+  \end{columns}
+  \vspace{0.3em}
+  \small Same statements, same order. Only the labels differ.
+\end{frame}
+
+\begin{frame}[fragile]{What TLC finds in the two-step version}
+\begin{lstlisting}[style=tlc]
+Error: Invariant LogMatches is violated.
+State 1: <Initial predicate>   count = 0   log = <<>>
+State 2: <Click>               count = 1   log = <<>>            (abridged)
+\end{lstlisting}
+  \begin{center}
+  \begin{tikzpicture}[node distance=12mm]
+    \node[snap] (a) {count = 0\\log = <{}<>{}>\\pc = "Click"};
+    \node[badsnap, right=of a] (b) {count = 1\\log = <{}<>{}>\\pc = "Log"};
+    \node[snap, right=of b, draw=tlaGray, fill=white, text=tlaGray] (c) {count = 1\\log = <{}<"click">{}>\\pc = "Click"};
+    \draw[trans] (a) -- (b);
+    \draw[trans, dashed] (b) -- (c);
+  \end{tikzpicture}
+  \end{center}
+  \begin{keyidea}
+    The in-between state exists \alert{only} because of the extra label.
+    If a real user could look at the page right then, they would see 1 click and an empty log.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{The basic label rules}
+  \begin{enumerate}
+    \item The \alert{first statement} after \texttt{begin} needs a label.
+    \item Every \texttt{while} needs a label (each round of the loop starts a new step).
+    \item If an \texttt{if} or \texttt{either} contains a label inside, the statement
+          \alert{after} it needs a label.
+    \item A variable can be assigned \alert{at most once} per step.
+    \item Label names are unique. Do not use \texttt{Done} (it is used by the translation).
+  \end{enumerate}
+  \vspace{0.3em}
+  \small A few more rules (after \texttt{call}, \texttt{return}, \texttt{goto}) come in lecture 5.
+  \begin{keyidea}
+    You \emph{may} put labels anywhere else, too. Break a rule and the
+    \alert{translator} tells you --- before TLC even starts.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Pitfall: assigning twice in one step}
+  \begin{columns}[T]
+    \column{0.24\textwidth}
+    \no\ rejected
+\begin{lstlisting}[style=small]
+  Bonus:
+    x := x + 1;
+    x := x * 2;
+\end{lstlisting}
+    \column{0.24\textwidth}
+    \yes\ fine
+\begin{lstlisting}[style=small]
+  Bonus:
+    x := x + 1;
+  Double:
+    x := x * 2;
+\end{lstlisting}
+    \column{0.24\textwidth}
+    \no\ rejected
+\begin{lstlisting}[style=small]
+  Update:
+    seq[1] := 0;
+    seq[2] := 0;
+\end{lstlisting}
+    \column{0.24\textwidth}
+    \yes\ fine
+\begin{lstlisting}[style=small]
+  Update:
+    seq[1] := 0;
+  Update2:
+    seq[2] := 0;
+\end{lstlisting}
+  \end{columns}
+  \small ``Rejected'' = the \alert{translator} refuses, before TLC even starts.
+  \begin{pitfall}[Why?]
+    A step says how the \emph{new} state relates to the old one: ``new x = old x + 1''.
+    Two different answers for the new \texttt{x} in one step make no sense.
+    Changing two \emph{parts} of \texttt{seq} still counts as assigning \texttt{seq} twice.
+  \end{pitfall}
+\end{frame}
+
+% =====================================================================
+\section{Nondeterminism}
+% =====================================================================
+
+\begin{frame}{Nondeterminism: ``any of these may happen''}
+  \begin{itemize}
+    \item Real systems face choices we \alert{do not control}: user input, coin flips,
+          which customer arrives next, whether the network is fast.
+    \item In a spec we do not pick one. We say ``it could be \alert{any} of these''.
+    \item TLC then explores \alert{every} possibility.
+  \end{itemize}
+  \vspace{0.3em}
+  \begin{center}\small
+  \begin{tabular}{lll}
+    \toprule
+    Construct & Where & Example \\
+    \midrule
+    \texttt{x \textbackslash in S} & in \texttt{variables} (start values) & a die shows 1..6 \\
+    \texttt{either \dots\ or \dots} & a statement (choose a branch) & espresso or lungo \\
+    \texttt{with x \textbackslash in S do} & a statement (choose a value) & pick an item from the shelf \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{analogy}
+    Nondeterminism is not randomness. TLC does not roll the dice --- it looks at \emph{all} sides.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{\textbackslash in} in \texttt{variables}: a coin}
+  \specfile{Coin.tla}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=small]
+variables
+  coin \in {"heads", "tails"},
+  payer = "nobody";
+begin
+  Decide:
+    if coin = "heads" then
+      payer := "Alice";
+    else
+      payer := "Bob";
+    end if;
+  Check:
+    assert payer /= "nobody";
+\end{lstlisting}
+    \column{0.45\textwidth}
+    \begin{tikzpicture}[node distance=3mm and 6mm]
+      \node[snap] (h) {coin = "heads"\\payer = "nobody"};
+      \node[snap, below=of h] (t) {coin = "tails"\\payer = "nobody"};
+      \node[snap, right=of h] (h2) {payer\\= "Alice"};
+      \node[snap, right=of t] (t2) {payer\\= "Bob"};
+      \draw[trans] (h) -- (h2); \draw[trans] (t) -- (t2);
+    \end{tikzpicture}
+    \vspace{0.3em}
+
+    \small Two initial states, two behaviours. TLC: no error ---
+    both branches of the \code{if} are covered.
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Two dice: the one unlucky combination}
+  \specfile{TwoDice.tla}\quad Belief: ``\emph{you never roll a 12}''.
+\begin{lstlisting}[style=small]
+variables
+  d1 \in 1..6,
+  d2 \in 1..6;          \* 6 x 6 = 36 initial states
+begin
+  Check:
+    assert d1 + d2 /= 12;
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: The following behavior constitutes a counter-example:
+State 1: <Initial predicate>   d1 = 6   d2 = 6
+Assertion failed ... d1 + d2 /= 12                       (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item 35 combinations are fine. TLC found the \alert{only} bad one, without being told where to look.
+    \item In a test suite you would need luck --- or 36 tests.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{either} / \texttt{or}: a coffee machine}
+  \specfile{CoffeeMachine.tla}\quad
+  Tank: 5 units of water. Three customers; espresso uses 1, lungo uses 2.
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=small]
+variables water = 5, cups = 0;
+begin
+  Serve:
+    while cups < 3 do
+      either
+        water := water - 1;  \* espresso
+      or
+        water := water - 2;  \* lungo
+      end either;
+      cups := cups + 1;
+    end while;
+...
+EnoughWater == water >= 0
+\end{lstlisting}
+    \column{0.45\textwidth}
+    \begin{itemize}\small
+      \item \code{either} A \code{or} B \code{end either;}\\ does A \alert{or} B --- TLC tries both.
+      \item More branches: add more \code{or}.
+      \item Three customers, two choices each: $2 \times 2 \times 2 = 8$ combinations.
+      \item Is the tank big enough for every combination?
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The coffee machine: what TLC says}
+\begin{lstlisting}[style=tlc]
+Error: Invariant EnoughWater is violated.
+State 1: <Initial predicate>   water = 5    cups = 0
+State 2: <Serve>               water = 3    cups = 1
+State 3: <Serve>               water = 1    cups = 2
+State 4: <Serve>               water = -1   cups = 3       (abridged)
+\end{lstlisting}
+  \begin{center}
+  \begin{tikzpicture}[node distance=10mm]
+    \node[snap] (a) {water = 5};
+    \node[snap, right=of a] (b) {water = 3};
+    \node[snap, right=of b] (c) {water = 1};
+    \node[badsnap, right=of c] (d) {water = -1};
+    \draw[trans] (a) -- node[above,font=\scriptsize]{lungo} (b);
+    \draw[trans] (b) -- node[above,font=\scriptsize]{lungo} (c);
+    \draw[trans] (c) -- node[above,font=\scriptsize]{lungo} (d);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item Of the 8 combinations, only \alert{lungo, lungo, lungo} needs more than 5 units.
+    \item The trace does not say ``lungo'' --- you see it from the water dropping by 2.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{with}: pick a value}
+  \specfile{ShoppingBudget.tla}\quad Any two items; budget 5 CHF: \code{WithinBudget == total <= 5}
+\begin{lstlisting}[style=tiny]
+variables cart = <<>>, total = 0;
+begin
+  Shop:
+    while Len(cart) < 2 do
+      with item \in { [name |-> "apple",  price |-> 1],
+                      [name |-> "bread",  price |-> 2],
+                      [name |-> "cheese", price |-> 3] } do
+        cart := Append(cart, item.name);
+        total := total + item.price;
+      end with;
+    end while;
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{with x \in S do} \dots\ \code{end with;} --- choose \alert{any} \code{x} from \code{S},
+          run the body with it. TLC tries every \code{x}.
+          \code{x} only exists inside the \code{with}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The shopping budget: what TLC says}
+\begin{lstlisting}[style=tlc]
+Error: Invariant WithinBudget is violated.
+State 1: <Initial predicate>   cart = <<>>                    total = 0
+State 2: <Shop>                cart = <<"cheese">>            total = 3
+State 3: <Shop>                cart = <<"cheese", "cheese">>  total = 6
+                                                              (abridged)
+\end{lstlisting}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \begin{itemize}
+      \item $3 \times 3 = 9$ ways to fill the cart.
+      \item Only cheese + cheese costs more than 5.
+    \end{itemize}
+    \column{0.45\textwidth}
+    \small
+    \begin{tabular}{l|ccc}
+          & apple & bread & cheese \\ \hline
+    apple & 2 & 3 & 4 \\
+    bread & 3 & 4 & 5 \\
+    cheese& 4 & 5 & \textcolor{tlaRed}{\textbf{6}} \\
+    \end{tabular}
+  \end{columns}
+  \begin{keyidea}
+    \texttt{\textbackslash in} in \texttt{variables} chooses \alert{once}, at the start.
+    \texttt{with} and \texttt{either} choose \alert{during} the run --- here, anew in every round.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{A queue at the post-office counter}
+  \specfile{QueueAtCounter.tla}\quad Three customers, one clerk, room for 2 waiting people.
+  \begin{columns}[T]
+    \column{0.6\textwidth}
+\begin{lstlisting}[style=tiny]
+variables queue = <<>>, arrived = 0, served = 0;
+begin
+  Office:
+    while served < 3 do
+      either    \* someone arrives
+        if arrived < 3 then
+          queue := Append(queue, arrived + 1);
+          arrived := arrived + 1;
+        end if;
+      or        \* the clerk serves
+        if Len(queue) > 0 then
+          queue := Tail(queue);
+          served := served + 1;
+        end if;
+      end either;
+    end while;
+\end{lstlisting}
+    \column{0.37\textwidth}
+    \small
+    \begin{itemize}
+      \item \code{Append}: join at the back.
+      \item \code{Tail}: the front customer leaves.
+      \item \code{either}: arrival \emph{or} service --- whichever comes next.
+      \item If a branch's \code{if} is false, that branch does nothing.
+      \item Invariant:\\ \code{RoomToWait ==}\\ \code{  Len(queue) <= 2}
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The queue: what TLC says}
+\begin{lstlisting}[style=tlc]
+Error: Invariant RoomToWait is violated.
+State 1: <Initial predicate>   queue = <<>>          arrived = 0   served = 0
+State 2: <Office>              queue = <<1>>         arrived = 1   served = 0
+State 3: <Office>              queue = <<1, 2>>      arrived = 2   served = 0
+State 4: <Office>              queue = <<1, 2, 3>>   arrived = 3   served = 0
+                                                                  (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item All three arrive before the clerk serves anyone. Obvious in hindsight ---
+          but in a real design with 20 such rules, nobody sees it.
+    \item Many other orders are fine (arrive, serve, arrive, \dots). TLC checked them all.
+  \end{itemize}
+  \begin{tryit}
+    Fix the spec: a customer only joins if \texttt{Len(queue) < 2}.
+    Does TLC pass? What happens to customers who do not find room?
+  \end{tryit}
+\end{frame}
+
+% =====================================================================
+\section{Macros}
+% =====================================================================
+
+\begin{frame}[fragile]{\texttt{macro}: name a piece of code}
+  \specfile{CoffeeMachineMacro.tla}\quad The coffee machine, fixed: only brew if there is enough water.
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=small]
+variables
+  water = 5, cups = 0, customers = 0;
+
+macro brew(units) begin
+  if water >= units then
+    water := water - units;
+    cups := cups + 1;
+  end if;
+end macro;
+\end{lstlisting}
+    \column{0.47\textwidth}
+\begin{lstlisting}[style=small]
+begin
+  Serve:
+    while customers < 3 do
+      either
+        brew(1);    \* espresso
+      or
+        brew(2);    \* lungo
+      end either;
+      customers := customers + 1;
+    end while;
+\end{lstlisting}
+  \end{columns}
+  \small TLC: no error. \code{EnoughWater} holds in every state.
+\end{frame}
+
+\begin{frame}{Macros: the rules}
+  \begin{itemize}
+    \item Defined after \texttt{variables} and before the main \texttt{begin}.
+    \item A call is \alert{copied in} (text replacement): \texttt{brew(2)} becomes
+          the body with \texttt{units} replaced by \texttt{2}.
+    \item So a macro call is part of the current step --- it adds \alert{no} new states.
+    \item A macro may \alert{not} contain labels or \texttt{while} loops.
+    \item The ``assign at most once per step'' rule still applies after copying in.
+  \end{itemize}
+  \begin{analogy}
+    A macro is a stamp: wherever you press it, the same text appears.
+    It is \emph{not} a function call with its own life --- that is a \texttt{procedure} (lecture 5).
+  \end{analogy}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Recap}
+  \begin{recap}
+    \begin{itemize}
+      \item Values: integers (whole only), \texttt{TRUE}/\texttt{FALSE}, \texttt{"strings"},
+            sets \texttt{\{\}}, sequences \texttt{<{}< >{}>} (index from \alert{1}),
+            structures \texttt{[a |-> 1]} with \texttt{r.a}.
+      \item \texttt{=} compares, \texttt{:=} assigns. \texttt{Append} \& co.\ return new values.
+      \item Statements: \texttt{:=}, \texttt{skip}, \texttt{if/elsif/else}, \texttt{while}, \texttt{assert}.
+      \item A step = everything between two labels. Labels needed: at the start, at every \texttt{while},
+            after an \texttt{if}/\texttt{either} containing labels; one assignment per variable per step.
+      \item Nondeterminism: \texttt{x \textbackslash in S} (start), \texttt{either/or} (branch),
+            \texttt{with} (value). TLC tries \alert{all}.
+      \item \texttt{macro} = copy-in code, no labels.
+    \end{itemize}
+  \end{recap}
+\end{frame}
+
+\begin{frame}{Exercises (1/2)}
+  \begin{tryit}[Exercise 1 --- evaluate]
+    Predict, then check with an \texttt{assert} in \texttt{EvalSequences.tla}:
+    \texttt{Tail(Tail(<{}<1, 2, 3>{}>))},\quad \texttt{Len(Append(<{}<>{}>, <{}<>{}>))},\quad
+    \texttt{Head(<{}<"x">{}> \textbackslash o <{}<"y">{}>)}.
+  \end{tryit}
+  \begin{tryit}[Exercise 2 --- negative numbers]
+    In \texttt{MaxOfSeq.tla}, set \texttt{seq = <{}<-3, -7, -2>{}>} and change the assertion to the
+    correct maximum. TLC fails. Why? Fix the algorithm (hint: start with \texttt{biggest = seq[1]}).
+  \end{tryit}
+  \begin{tryit}[Exercise 3 --- three dice]
+    Copy \texttt{TwoDice.tla} and add a third die. Assert that the sum is never 18.
+    How many initial states are there? Which state does TLC report?
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Exercises (2/2)}
+  \begin{tryit}[Exercise 4 --- a bigger tank]
+    In \texttt{CoffeeMachine.tla}, what is the smallest tank (initial \texttt{water}) for which TLC
+    reports no error? Predict first, then check. What if there are four customers?
+  \end{tryit}
+  \begin{tryit}[Exercise 5 --- labels]
+    In \texttt{ClickTwoSteps.tla}, swap the two statements: first \texttt{Append} to the log,
+    then (in the second step) increase \texttt{count}. Is \texttt{LogMatches} still violated?
+    Write a weaker invariant that holds in both versions.
+  \end{tryit}
+  \begin{tryit}[Exercise 6 --- macro with \texttt{with} (harder)]
+    In \texttt{CoffeeMachineMacro.tla}, replace the whole \texttt{either} by
+    \texttt{with units \textbackslash in \{1, 2\} do brew(units); end with;}.
+    Does TLC still pass? Then remove the \texttt{if} from the macro. Compare the trace with
+    the one of \texttt{CoffeeMachine.tla}.
+  \end{tryit}
+\end{frame}
+
+\end{document}

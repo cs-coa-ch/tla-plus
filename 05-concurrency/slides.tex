@@ -1,0 +1,1216 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../common/preamble.tex}
+
+\title{Lecture 5: Concurrency}
+\subtitle{TLA+ and PlusCal --- a slow, practical introduction}
+\date{}
+\author{}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{frame}{Where we are}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{You already know}
+    \begin{itemize}
+      \item states, behaviours, invariants, error traces
+      \item PlusCal: variables, \texttt{if}, \texttt{while}, labels, \texttt{either}, \texttt{with}, macros
+      \item operators, \texttt{define}, sets, functions, \texttt{\textbackslash A}, \texttt{\textbackslash E}
+      \item \texttt{CONSTANTS} and the \texttt{.cfg} file
+      \item lecture~1: a first taste of \texttt{process} and a race condition
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Up to now}, almost every spec had \alert{one} thread of control.
+    \vspace{0.5em}
+    \begin{analogy}[Today]
+      Real systems have many actors running \emph{at the same time}:
+      users, servers, threads, bakers and customers.
+      Most nasty bugs live \alert{between} them.
+    \end{analogy}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Today's goals}
+  By the end of this lecture you can
+  \begin{enumerate}
+    \item model several \textbf{processes} (also whole \emph{sets} of them, with \texttt{self})
+    \item explain why ``\alert{one label = one atomic step}'' and choose labels on purpose
+    \item give a process its own \textbf{local variables}
+    \item make a process \textbf{wait} with \texttt{await}
+    \item build and check a \textbf{lock}, a \textbf{bounded buffer}, and the \textbf{dining philosophers}
+    \item recognise a \textbf{deadlock} in a TLC report, and fix it
+    \item structure code with \texttt{procedure}, \texttt{call}, \texttt{return} and \texttt{goto}
+  \end{enumerate}
+\end{frame}
+
+% =====================================================================
+\section{Alice and Bob, again}
+% =====================================================================
+
+\begin{frame}[fragile]{Remember lecture 0?}
+  Alice and Bob each want to add \alert{one} to a shared counter (``likes'' on a post,
+  visitors in a museum, money in an account \dots).
+  \vspace{0.3em}
+  \begin{columns}[T]
+    \column{0.42\textwidth}
+\begin{lstlisting}[language={}]
+like():
+  seen = read_counter()
+  write_counter(seen + 1)
+\end{lstlisting}
+    \column{0.53\textwidth}
+    \begin{itemize}
+      \item Start: \texttt{counter = 0}.
+      \item Both click ``like'' once.
+      \item Expected result: \texttt{counter = 2}.
+    \end{itemize}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{keyidea}[Today's first job]
+    Write this down in PlusCal with \alert{two processes} and let TLC find the bad ordering
+    --- instead of hoping a test finds it.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Two processes in PlusCal}
+  \specfile{Counter1\_Race.tla}
+  \begin{columns}[T]
+    \column{0.36\textwidth}
+\begin{lstlisting}[style=tiny]
+(*--algorithm counter_race
+variables
+  counter = 0,
+  aliceSaw = 0,
+  bobSaw = 0;
+
+process Alice = "alice"
+begin
+  ReadA:
+    aliceSaw := counter;
+  WriteA:
+    counter := aliceSaw + 1;
+end process;
+\end{lstlisting}
+    \column{0.3\textwidth}
+\begin{lstlisting}[style=tiny]
+process Bob = "bob"
+begin
+  ReadB:
+    bobSaw := counter;
+  WriteB:
+    counter := bobSaw + 1;
+end process;
+
+end algorithm; *)
+\end{lstlisting}
+    \column{0.3\textwidth}
+    \footnotesize
+    \begin{itemize}
+      \item \code{process Alice = "alice"}: \alert{name} \code{Alice}, \alert{id} \code{"alice"}.
+      \item Each process has its own \code{begin} \dots\ \code{end process}.
+      \item Label names must be unique in the \emph{whole} algorithm.
+      \item Reading and writing are in \alert{two labels}: two separate steps.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{What should be true?}
+  ``\emph{When both are finished, the counter is 2}'':
+\begin{lstlisting}
+BothDone == pc["alice"] = "Done" /\ pc["bob"] = "Done"
+Correct  == BothDone => counter = 2
+\end{lstlisting}
+  \vspace{-0.3em}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+INVARIANT Correct
+\end{lstlisting}
+  \begin{itemize}
+    \item With processes, \code{pc} is no longer one string: it is a \alert{function}
+          from process id to label. \code{pc["alice"]} = where Alice is.
+    \item A process that finished its code is at \code{"Done"}.
+    \item \code{P => Q} (``implies''): only when \code{P} holds must \code{Q} hold too.
+          Before both are done, \code{Correct} is trivially true.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{What TLC reports}
+\begin{lstlisting}[style=tlc]
+Error: Invariant Correct is violated.
+State 1: <Initial predicate>
+  counter = 0  aliceSaw = 0  bobSaw = 0
+  pc = [alice |-> "ReadA", bob |-> "ReadB"]
+State 2: <ReadA>   aliceSaw = 0   pc = [alice |-> "WriteA", bob |-> "ReadB"]
+State 3: <ReadB>   bobSaw = 0     pc = [alice |-> "WriteA", bob |-> "WriteB"]
+State 4: <WriteA>  counter = 1    pc = [alice |-> "Done",   bob |-> "WriteB"]
+State 5: <WriteB>  counter = 1    pc = [alice |-> "Done",   bob |-> "Done"]
+                                                                  (abridged)
+\end{lstlisting}
+  \small
+  \begin{itemize}
+    \item Both read \texttt{0} \emph{before} either one writes. Both write \texttt{1}. One like is lost.
+    \item This is the \alert{lost update}. Your trace may show a different but equally bad order.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{The same trace as a picture}
+  \begin{center}
+  \begin{tikzpicture}[node distance=3mm and 4mm]
+    \node[font=\small\bfseries, text=tlaBlue] (la) at (0,0) {Alice};
+    \node[font=\small\bfseries, text=tlaOrange] (lb) at (0,-2.6) {Bob};
+    \node[snap, right=6mm of la] (a1) {ReadA\\sees 0};
+    \node[snap, right=26mm of a1] (a2) {WriteA\\counter := 1};
+    \node[snap, draw=tlaOrange, fill=tlaOrange!8] (b1) at ($(a1)+(2.5,-2.6)$) {ReadB\\sees 0};
+    \node[badsnap] (b2) at ($(a2)+(2.9,-2.6)$) {WriteB\\counter := 1};
+    \draw[trans] (a1) -- (b1);
+    \draw[trans] (b1) -- (a2);
+    \draw[trans] (a2) -- (b2);
+    \node[font=\scriptsize, text=tlaGray] at ($(a1)+(0,0.75)$) {step 1};
+    \node[font=\scriptsize, text=tlaGray] at ($(b1)+(0,-0.75)$) {step 2};
+    \node[font=\scriptsize, text=tlaGray] at ($(a2)+(0,0.75)$) {step 3};
+    \node[font=\scriptsize, text=tlaGray] at ($(b2)+(0,-0.75)$) {step 4};
+    \draw[tlaGray!50, dashed] ($(la.east)+(0,0)$) -- ++(10.5,0);
+    \draw[tlaGray!50, dashed] ($(lb.east)+(0,0)$) -- ++(10.5,0);
+  \end{tikzpicture}
+  \end{center}
+  \begin{keyidea}
+    Each process runs its own steps \emph{in order}, but the two lists of steps are
+    \alert{interleaved}: zig-zag between the lanes in any way. TLC tries \emph{all} zig-zags.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{All six orderings}
+  Two processes with two steps each $\Rightarrow$ $\binom{4}{2} = 6$ interleavings
+  (the number from lecture~0):
+  \begin{center}
+  \small
+  \begin{tabular}{clc}
+    \toprule
+    \# & Order of steps & final \texttt{counter} \\
+    \midrule
+    1 & ReadA, WriteA, ReadB, WriteB & 2 \yes \\
+    2 & ReadB, WriteB, ReadA, WriteA & 2 \yes \\
+    3 & ReadA, ReadB, WriteA, WriteB & \alert{1} \no \\
+    4 & ReadA, ReadB, WriteB, WriteA & \alert{1} \no \\
+    5 & ReadB, ReadA, WriteA, WriteB & \alert{1} \no \\
+    6 & ReadB, ReadA, WriteB, WriteA & \alert{1} \no \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \small
+  4 of 6 orderings lose an update --- yet a test usually runs ordering 1 and passes.
+\end{frame}
+
+% =====================================================================
+\section{A label is an atomic step}
+% =====================================================================
+
+\begin{frame}{What ``atomic'' means}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \begin{itemize}
+      \item Everything between one label and the next happens in \alert{one step}.
+      \item Nobody else can run \emph{inside} a step.
+      \item Between two steps, \alert{any} other process may run --- or none.
+      \item ``Atomic'' = ``cannot be split'' (Greek \emph{atomos}).
+    \end{itemize}
+    \column{0.42\textwidth}
+    \begin{tikzpicture}[node distance=2mm]
+      \node[snap, text width=4.3cm] (r) {ReadA:\\\ \ aliceSaw := counter;};
+      \node[snap, text width=4.3cm, below=8mm of r] (w) {WriteA:\\\ \ counter := aliceSaw+1;};
+      \draw[trans] (r) -- (w);
+      \node[right=1mm of $(r)!0.5!(w)$, font=\scriptsize, text=tlaRed, align=left]
+        {Bob may\\run here!};
+    \end{tikzpicture}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{analogy}
+    A label is like a \emph{turn} in a board game. During your turn, nobody else touches the board.
+    After your turn, \emph{anyone} may go next.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{The fix: one label per increment}
+  \specfile{Counter2\_Atomic.tla}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=small]
+process Alice = "alice"
+begin
+  IncA:
+    counter := counter + 1;
+end process;
+
+process Bob = "bob"
+begin
+  IncB:
+    counter := counter + 1;
+end process;
+\end{lstlisting}
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=tlc]
+Model checking completed.
+No error has been found.
+\end{lstlisting}
+    \small
+    \begin{itemize}
+      \item Read and write now happen in \alert{one} step.
+      \item Only two orderings remain: IncA then IncB, or IncB then IncA.
+      \item Both end with \code{counter = 2}.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Is that cheating?}
+  \begin{pitfall}[You can make any race ``disappear'' with one big label]
+    Merging labels does not fix the real system. It only changes what you \emph{claim} the real
+    system does.
+  \end{pitfall}
+  Merge two statements into one label \alert{only} if the real system really does them at once:
+  \begin{center}
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    Real world & Atomic? & Labels \\
+    \midrule
+    \texttt{x = x + 1} in Python/Java/C on a shared variable & \no & read and write separately \\
+    \texttt{AtomicInteger.incrementAndGet()} & \yes & one label \\
+    \texttt{UPDATE t SET n = n + 1} in a database & \yes & one label \\
+    a REST call ``GET balance'' then ``PUT balance'' & \no & two labels \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{keyidea}
+    Labels are \alert{claims about reality}. Choose them like you would choose a lock.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{Many processes: process sets and \texttt{self}}
+% =====================================================================
+
+\begin{frame}[fragile]{From two named processes to a \emph{set}}
+  Copy-pasting Alice and Bob does not scale. A \alert{process set} creates one process per element:
+  \specfile{Counter3\_Workers.tla}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+\begin{lstlisting}[style=tiny]
+CONSTANT N        \* number of workers
+
+(*--algorithm counter_workers
+variables counter = 0;
+
+process worker \in 1..N
+variables seen = 0;
+begin
+  Read:
+    seen := counter;
+  Write:
+    counter := seen + 1;
+end process;
+end algorithm; *)
+\end{lstlisting}
+    \column{0.48\textwidth}
+    \small
+    \begin{itemize}
+      \item \code{process worker \in 1..N}: with \code{N = 3} there are three workers,
+            with ids \code{1}, \code{2}, \code{3}.
+      \item All of them run the \alert{same code}.
+      \item Labels are written once, but each worker has its own position:
+            \code{pc[1]}, \code{pc[2]}, \code{pc[3]}.
+    \end{itemize}
+\begin{lstlisting}[style=cfg]
+CONSTANT N = 3
+INVARIANT Correct
+\end{lstlisting}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{self}: ``who am I?''}
+  Inside a process, \code{self} is the \alert{id of the process} running the code.
+  \vspace{0.3em}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \vspace{0.5em}
+    \begin{center}
+    \begin{tikzpicture}[node distance=3mm]
+      \node[snap, font=\ttfamily\scriptsize] (w1) {worker 1\\self = 1\\pc[1] = "Write"};
+      \node[snap, font=\ttfamily\scriptsize, right=2mm of w1] (w2) {worker 2\\self = 2\\pc[2] = "Read"};
+      \node[snap, font=\ttfamily\scriptsize, right=2mm of w2] (w3) {worker 3\\self = 3\\pc[3] = "Done"};
+    \end{tikzpicture}
+    \end{center}
+    \column{0.47\textwidth}
+    \small
+    Typical uses:
+    \begin{itemize}
+      \item \code{flag[self] := TRUE} --- ``\emph{my} flag''
+      \item \code{queue := Append(queue, self)} --- ``put \emph{me} in the queue''
+      \item \code{\A w \in 1..N : pc[w] = "Done"}\\ --- ``everybody finished''
+    \end{itemize}
+  \end{columns}
+  \begin{pitfall}[Process ids]
+    All ids of all processes must be \alert{different}. Don't mix numbers and strings
+    (\texttt{1..N} together with \texttt{"server"}): TLC cannot compare \texttt{1} with \texttt{"server"}.
+    Use only strings or only numbers.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{Process-local variables}
+\begin{lstlisting}[style=small]
+process worker \in 1..N
+variables seen = 0;        \* every worker has its OWN copy
+\end{lstlisting}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \small
+    \begin{itemize}
+      \item Inside the process you simply write \code{seen}.
+      \item Behind the scenes, \code{seen} is a \alert{function}: one value per worker.
+      \item In a TLC trace: \code{seen = <<0, 2, 1>>} means worker~1 saw 0, worker~2 saw 2, worker~3 saw 1.
+    \end{itemize}
+    \column{0.46\textwidth}
+    \small
+    \begin{tabular}{p{1.6cm}p{3.6cm}}
+      \toprule
+      Global & shared by everybody: \texttt{counter}, the shelf, the forks \\
+      \midrule
+      Local & private: what \emph{I} read, how much \emph{I} want to withdraw \\
+      \bottomrule
+    \end{tabular}
+  \end{columns}
+  \vspace{0.3em}
+  \begin{analogy}
+    Global = the whiteboard in the office. Local = your own notebook. A local variable can never
+    cause a race --- only the whiteboard can.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{Three workers: TLC still finds the lost update}
+\begin{lstlisting}[style=tlc]
+Error: Invariant Correct is violated.
+State 1: <Initial predicate>  counter = 0  seen = <<0, 0, 0>>
+         pc = <<"Read", "Read", "Read">>
+State 2: <Read(1)>   ...                          (one possible trace,
+State 3: <Read(2)>   ...                           abridged)
+ ...
+State 7: <Write(3)>  counter = 2  pc = <<"Done", "Done", "Done">>
+\end{lstlisting}
+  \small
+  \begin{itemize}
+    \item \code{Read(1)} = ``worker 1 took its \code{Read} step''.
+    \item \code{pc} with domain \code{1..3} is printed like a tuple \code{<<...>>}.
+    \item Some worker read a value that was already outdated when it wrote.
+          Any final value \code{counter < 3} is a lost update.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{Labels in depth}
+% =====================================================================
+
+\begin{frame}[fragile]{The same code, with 1, 2 and 3 labels}
+  Each worker (two of them) executes the same three statements. Only the labels differ.
+  \begin{columns}[T]
+    \column{0.31\textwidth}
+    \centering\textbf{1 label}
+\begin{lstlisting}[style=tiny]
+  Inc:
+    seen := counter;
+    plusOne := seen + 1;
+    counter := plusOne;
+\end{lstlisting}
+    \specfile{CounterLabels1.tla}
+    \column{0.31\textwidth}
+    \centering\textbf{2 labels}
+\begin{lstlisting}[style=tiny]
+  Read:
+    seen := counter;
+  AddWrite:
+    plusOne := seen + 1;
+    counter := plusOne;
+\end{lstlisting}
+    \specfile{CounterLabels2.tla}
+    \column{0.31\textwidth}
+    \centering\textbf{3 labels}
+\begin{lstlisting}[style=tiny]
+  Read:
+    seen := counter;
+  Add:
+    plusOne := seen + 1;
+  Write:
+    counter := plusOne;
+\end{lstlisting}
+    \specfile{CounterLabels3.tla}
+  \end{columns}
+  \vspace{0.5em}
+  \small
+  Inside \emph{one} label the statements still run \alert{top to bottom}:
+  in the 1-label version, \code{plusOne} uses the \code{seen} that was just read.
+\end{frame}
+
+\begin{frame}{What changes?}
+  \begin{center}
+  \small
+  \begin{tabular}{lccc}
+    \toprule
+    & 1 label & 2 labels & 3 labels \\
+    \midrule
+    steps per worker                     & 1 & 2 & 3 \\
+    orderings of 2 workers               & 2 & 6 & 20 \\
+    gaps where the other worker can run  & none & after the read & after read \emph{and} after add \\
+    reachable states                     & few & more & even more \\
+    TLC result                           & \yes\ ok & \no\ lost update & \no\ lost update \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item The 3rd label adds orderings but \alert{no new bug}: \texttt{plusOne := seen + 1}
+          only touches local variables. Nobody else can see the gap.
+    \item The gap that matters is between reading and writing the \alert{shared} \texttt{counter}.
+  \end{itemize}
+  \begin{keyidea}
+    Rule of thumb: one label per access to \alert{shared} state that the real system does
+    separately. Local work can share a label.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Where labels are \emph{required}}
+  The PlusCal translator rejects your spec unless there is a label
+  \begin{itemize}
+    \item on the first statement of the algorithm and of each process (and procedure),
+    \item on every \code{while},
+    \item on the statement after a \code{call}, \code{return} or \code{goto} (more later),
+    \item on the statement after an \code{if} / \code{either} that contains a label inside.
+  \end{itemize}
+  And: inside one label, each variable may be \alert{assigned at most once}.
+\begin{lstlisting}[style=small]
+  Twice:
+    counter := counter + 1;
+    counter := counter + 1;   \* translator error: counter assigned twice
+\end{lstlisting}
+  \vspace{-0.3em}
+  \small Need two changes? Put them in two labels, or compute the result first: \code{counter := counter + 2}.
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{with} inside a process}
+  \specfile{CounterWith.tla}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+\begin{lstlisting}[style=small]
+process worker \in 1..2
+begin
+  Add:
+    with amount \in 1..2 do
+      counter := counter + amount;
+    end with;
+end process;
+\end{lstlisting}
+\begin{lstlisting}[style=cfg]
+INVARIANT InRange
+\end{lstlisting}
+    \column{0.48\textwidth}
+    \small
+    \begin{itemize}
+      \item \code{with} picks \emph{some} \code{amount} (lecture 2) --- TLC tries both.
+      \item \code{InRange == counter \in 0..4}
+      \item Choosing and using the value happen in the \alert{same step}.
+      \item So each worker adds 1 or 2, atomically. Result: \code{counter} ends in \code{2..4}.
+    \end{itemize}
+    \begin{keyidea}
+      \texttt{with} does not create a new step. Only labels do.
+    \end{keyidea}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Waiting: \texttt{await}}
+% =====================================================================
+
+\begin{frame}[fragile]{A kettle and a cup of tea}
+  \specfile{Kettle1\_NoWait.tla}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=small]
+variables
+  boiled = FALSE, tea = "none";
+
+process kettle = "kettle"
+begin
+  Boil: boiled := TRUE;
+end process;
+
+process person = "person"
+begin
+  Pour: tea := "ready";
+end process;
+\end{lstlisting}
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=small]
+HotTea == tea = "ready" => boiled
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: Invariant HotTea is violated.
+State 1: <Initial predicate>
+  boiled = FALSE  tea = "none"
+State 2: <Pour>
+  boiled = FALSE  tea = "ready"
+\end{lstlisting}
+    \small The person did not wait. Cold tea!
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{await}: block until a condition holds}
+  \specfile{Kettle2\_Await.tla}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=small]
+process person = "person"
+begin
+  WaitBoil:
+    await boiled;
+  Pour:
+    tea := "ready";
+end process;
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+No error has been found.
+\end{lstlisting}
+    \column{0.5\textwidth}
+    \small
+    \begin{itemize}
+      \item \code{await boiled;} = the step \code{WaitBoil} can only be taken when \code{boiled} is \code{TRUE}.
+      \item Until then the step is \alert{disabled}: TLC simply does not take it.
+      \item Other processes keep running meanwhile.
+      \item \code{when} is a synonym for \code{await}.
+    \end{itemize}
+  \end{columns}
+  \vspace{0.3em}
+  \begin{center}
+  \begin{tikzpicture}[node distance=14mm]
+    \node[snap] (s0) {boiled = FALSE\\person at WaitBoil};
+    \node[snap, right=of s0] (s1) {boiled = TRUE\\person at WaitBoil};
+    \node[snap, right=of s1] (s2) {boiled = TRUE\\person at Pour};
+    \draw[trans] (s0) -- node[above,font=\scriptsize]{Boil} (s1);
+    \draw[trans] (s1) -- node[above,font=\scriptsize]{WaitBoil} (s2);
+    \draw[trans, tlaRed, dashed] (s0.south) -- ++(0,-0.4) node[right,font=\scriptsize]{WaitBoil: disabled};
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+% =====================================================================
+\section{Locks: keeping others out}
+% =====================================================================
+
+\begin{frame}[fragile]{A naive lock: a flag}
+  Goal: two processes, a \alert{critical section} (CS) that only one may enter at a time.
+  \specfile{Lock1\_Flag.tla}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=small]
+variables locked = FALSE;
+
+process p \in {1, 2}
+begin
+  Check:
+    await ~locked;
+  Take:
+    locked := TRUE;
+  CS:
+    skip;
+  Release:
+    locked := FALSE;
+end process;
+\end{lstlisting}
+    \column{0.5\textwidth}
+    \small
+    \begin{itemize}
+      \item ``Wait until the lock looks free, then take it.''
+      \item ``In the CS'' = \code{pc[self] = "CS"}.
+    \end{itemize}
+\begin{lstlisting}[style=small]
+MutualExclusion ==
+  ~(pc[1] = "CS" /\ pc[2] = "CS")
+\end{lstlisting}
+    \begin{tryit}
+      Before you look at the next slide: is this lock correct?
+    \end{tryit}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{TLC: both get in}
+\begin{lstlisting}[style=tlc]
+Error: Invariant MutualExclusion is violated.
+State 1: <Initial predicate>  locked = FALSE  pc = <<"Check", "Check">>
+State 2: <Check(1)>           locked = FALSE  pc = <<"Take",  "Check">>
+State 3: <Check(2)>           locked = FALSE  pc = <<"Take",  "Take">>
+State 4: <Take(1)>            locked = TRUE   pc = <<"CS",    "Take">>
+State 5: <Take(2)>            locked = TRUE   pc = <<"CS",    "CS">>
+                                                               (abridged)
+\end{lstlisting}
+  \begin{keyidea}[Check-then-act]
+    The same pattern as the lost update: we \alert{look} in one step and \alert{act} in another.
+    What we saw may be outdated when we act.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Fix: check and take in one atomic step}
+  \specfile{Lock2\_Atomic.tla}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=small]
+process p \in {1, 2}
+begin
+  Acquire:
+    await ~locked;
+    locked := TRUE;
+  CS:
+    skip;
+  Release:
+    locked := FALSE;
+end process;
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+No error has been found.
+\end{lstlisting}
+    \column{0.5\textwidth}
+    \small
+    \begin{itemize}
+      \item Now \code{Acquire} is only enabled when the lock is free, and taking it
+            happens in the \alert{same} step.
+      \item Real hardware offers exactly this: \emph{test-and-set} or
+            \emph{compare-and-swap}. Mutexes in your OS are built on it.
+    \end{itemize}
+    \begin{analogy}
+      A toilet door that locks \emph{as you close it} --- instead of first checking the
+      ``vacant'' sign and then locking.
+    \end{analogy}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Without test-and-set? Peterson's algorithm (1981)}
+  \specfile{Peterson1.tla}\quad Only plain reads and writes, one shared access per label:
+  \begin{columns}[T]
+    \column{0.34\textwidth}
+\begin{lstlisting}[style=tiny]
+variables
+  flag = [q \in {1, 2}
+          |-> FALSE],
+  turn = 1;
+define
+  Other(q) == 3 - q
+end define;
+\end{lstlisting}
+    \footnotesize
+    \begin{itemize}
+      \item \code{flag[q]}: process \code{q} wants to enter (a function, lecture 3).
+      \item \code{Other(q)}: the other process, 1 $\leftrightarrow$ 2.
+    \end{itemize}
+\begin{lstlisting}[style=tlc]
+No error has been found.
+\end{lstlisting}
+    \column{0.36\textwidth}
+\begin{lstlisting}[style=tiny]
+process proc \in {1, 2}
+begin
+  SetFlag:
+    flag[self] := TRUE;
+  SetTurn:
+    turn := Other(self);
+  Wait:
+    await flag[Other(self)] = FALSE
+          \/ turn = self;
+  CS:
+    skip;
+  Exit:
+    flag[self] := FALSE;
+end process;
+\end{lstlisting}
+    \column{0.26\textwidth}
+    \footnotesize
+    \begin{itemize}
+      \item I may enter if the other does not want to, \emph{or} it is my turn.
+      \item If both want in, \code{turn} decides: whoever wrote \code{turn}
+            \alert{last} gave way and has to wait.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Peterson in everyday words}
+  \begin{analogy}[Two people at a narrow door]
+    \begin{enumerate}
+      \item ``I'd like to go through.'' \hfill (\texttt{flag[self] := TRUE})
+      \item ``But please, \emph{you} go first.'' \hfill (\texttt{turn := Other(self)})
+      \item I wait until you don't want to go, or until you said ``you first'' after me.
+    \end{enumerate}
+  \end{analogy}
+  \begin{itemize}
+    \item If both are polite at the same time, the \emph{later} ``you first'' wins: exactly one goes.
+    \item TLC checked \alert{every} interleaving of the 2 $\times$ 5 steps. You could not do that by hand.
+  \end{itemize}
+  \begin{tryit}
+    Swap the steps \texttt{SetFlag} and \texttt{SetTurn} (\specfile{Peterson2\_Swapped.tla}).
+    Predict: does it still work? Then run TLC.
+  \end{tryit}
+\end{frame}
+
+% =====================================================================
+\section{Producer and consumer}
+% =====================================================================
+
+\begin{frame}{The bakery shelf}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \begin{itemize}
+      \item A \textbf{baker} bakes \texttt{Items} loaves, one at a time, and puts each on the shelf.
+      \item A \textbf{customer} takes loaves from the shelf, oldest first.
+      \item The shelf holds at most \texttt{Capacity} loaves.
+    \end{itemize}
+    \small
+    Same pattern as: a message queue, a print spooler, a pipe in your shell,
+    a thread pool's job queue.
+    \column{0.47\textwidth}
+    \begin{tikzpicture}[node distance=6mm]
+      \node[snap] (b) {baker};
+      \node[draw=tlaGray, minimum width=2.4cm, minimum height=7mm, right=of b] (shelf) {};
+      \node[snap, right=of shelf] (c) {customer};
+      \node[above=0mm of shelf, font=\scriptsize] {shelf (Capacity = 2)};
+      \node[circle, fill=tlaOrange!60, inner sep=3pt] at ($(shelf.center)+(-0.5,0)$) {};
+      \node[circle, fill=tlaOrange!60, inner sep=3pt] at ($(shelf.center)+(0.0,0)$) {};
+      \draw[trans] (b) -- (shelf);
+      \draw[trans] (shelf) -- (c);
+    \end{tikzpicture}
+    \vspace{0.5em}
+    \small
+    Two kinds of waiting:
+    \begin{itemize}
+      \item baker: wait for \alert{space}
+      \item customer: wait for \alert{bread}
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Version 1: the baker does not wait}
+  \specfile{Buffer1\_NoWait.tla}\quad \code{Capacity = 2}, \code{Items = 3}.\quad
+  Invariant: \code{BoundedShelf == Len(shelf) <= Capacity}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=tiny]
+variables
+  shelf = <<>>, baked = 0, eaten = 0;
+
+process baker = "baker"
+begin
+  Bake:
+    while baked < Items do
+      Put:
+        shelf := Append(shelf,
+                        baked + 1);
+        baked := baked + 1;
+    end while;
+end process;
+\end{lstlisting}
+    \footnotesize The baker puts three loaves on the shelf before the customer takes any.
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=tiny]
+process customer = "customer"
+begin
+  Buy:
+    while eaten < Items do
+      Take:
+        await shelf /= <<>>;
+        shelf := Tail(shelf);
+        eaten := eaten + 1;
+    end while;
+end process;
+\end{lstlisting}
+\begin{lstlisting}[style=tlc,basicstyle=\ttfamily\scriptsize\color{white}]
+Error: Invariant BoundedShelf
+       is violated.
+... shelf = <<1, 2, 3>> (abridged)
+\end{lstlisting}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Version 2: both wait}
+  \specfile{Buffer2\_Await.tla}\quad One added line:
+\begin{lstlisting}[style=small]
+      Put:
+        (@\alert{await Len(shelf) < Capacity;}@)    \* wait for space
+        shelf := Append(shelf, baked + 1);
+        baked := baked + 1;
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.
+\end{lstlisting}
+  \begin{itemize}
+    \item The baker's \code{Put} is disabled while the shelf is full.
+    \item The customer's \code{Take} is disabled while the shelf is empty.
+    \item Both finish: the baker after 3 loaves, the customer after eating 3.
+  \end{itemize}
+  \begin{keyidea}
+    \texttt{await} is how a spec says ``\emph{this step needs a precondition}''.
+    Missing awaits are a classic source of overflow and underflow bugs.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{Deadlock}
+% =====================================================================
+
+\begin{frame}[fragile]{What is a deadlock?}
+  \begin{itemize}
+    \item A \textbf{deadlock} is a state in which \alert{no step is possible},
+          but not all processes are \code{"Done"}.
+    \item Typically: everybody is waiting (\code{await}) for somebody else.
+    \item TLC checks for deadlocks \alert{by default} --- you don't need to write anything.
+    \item Processes that all reached \code{"Done"} are \emph{finished}, not deadlocked.
+  \end{itemize}
+  \begin{analogy}
+    Four cars at a four-way stop, each politely waiting for the car on its right.
+  \end{analogy}
+  \small
+  Some systems are \emph{meant} to stop (e.g.\ a server waiting for requests that never come).
+  Then switch the check off:
+  \texttt{CHECK\_DEADLOCK FALSE} in the \texttt{.cfg}, or \texttt{-deadlock} on the command line.
+\end{frame}
+
+\begin{frame}[fragile]{A customer who is never satisfied}
+  \specfile{Buffer3\_Hungry.tla}\quad The customer loops \code{while TRUE}; the baker stops after 3 loaves.
+\begin{lstlisting}[style=small]
+  Buy:
+    while TRUE do                \* never satisfied!
+      Take:
+        await shelf /= <<>>;
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: Deadlock reached.
+...
+State n:  shelf = <<>>  baked = 3  eaten = 3
+          pc = [baker |-> "Done", customer |-> "Take"]       (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item The baker is done; the customer waits for bread that will never come.
+    \item Nobody can move, but the customer is not \code{"Done"} $\Rightarrow$ deadlock.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{The dining philosophers}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \draw[tlaGray, fill=tlaGray!8] (0,0) circle (1.4);
+      \foreach \i/\a in {1/90, 2/330, 3/210} {
+        \node[snap, minimum width=10mm, minimum height=7mm, align=center, font=\small] (p\i) at (\a:2.0) {P\i};
+      }
+      \foreach \f/\a in {2/30, 3/270, 1/150} {
+        \draw[tlaOrange, line width=2pt] (\a:0.85) -- (\a:1.3);
+        \node[font=\small\bfseries, text=tlaOrange] at (\a:1.7) {F\f};
+      }
+    \end{tikzpicture}
+    \column{0.52\textwidth}
+    \begin{itemize}
+      \item $N$ philosophers around a round table, one fork \emph{between} neighbours.
+      \item To eat, a philosopher needs \alert{both} forks: left and right.
+      \item Philosopher $p$: left fork $p$, right fork $p+1$ (and $N$'s right fork is fork 1).
+      \item Then think, get hungry, eat again, forever.
+    \end{itemize}
+    \small Stands for: processes that need \alert{two locks} (two bank accounts, two files, two DB rows).
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Philosophers in PlusCal}
+  \specfile{Philosophers1\_Deadlock.tla}\quad (\code{CONSTANT N = 3})
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=tiny]
+LeftFork(p)  == p
+RightFork(p) == IF p = N THEN 1
+                ELSE p + 1
+
+(*--algorithm philosophers
+variables
+  forks = [f \in 1..N |-> 0];
+
+process phil \in 1..N
+begin
+  Think:
+    while TRUE do
+\end{lstlisting}
+    \footnotesize
+    \code{forks[f]}: who holds fork \code{f} (\code{0} = nobody).\\
+    Each fork: wait \& grab in one label.
+    Left and right: \alert{two} steps.
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=tiny]
+      TakeLeft:
+        await forks[LeftFork(self)] = 0;
+        forks[LeftFork(self)] := self;
+      TakeRight:
+        await forks[RightFork(self)] = 0;
+        forks[RightFork(self)] := self;
+      Eat:
+        skip;
+      PutLeft:
+        forks[LeftFork(self)] := 0;
+      PutRight:
+        forks[RightFork(self)] := 0;
+    end while;
+end process;
+\end{lstlisting}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{TLC: everybody holds one fork}
+\begin{lstlisting}[style=tlc]
+Error: Deadlock reached.
+...
+State 7:  forks = <<1, 2, 3>>
+          pc = <<"TakeRight", "TakeRight", "TakeRight">>     (abridged)
+\end{lstlisting}
+  \begin{columns}[T]
+    \column{0.42\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \node[badsnap] (p1) at (90:1.5) {P1 holds 1};
+      \node[badsnap] (p2) at (330:1.5) {P2 holds 2};
+      \node[badsnap] (p3) at (210:1.5) {P3 holds 3};
+      \draw[trans, tlaRed] (p1) to[bend left=20] node[right,font=\scriptsize]{waits for 2} (p2);
+      \draw[trans, tlaRed] (p2) to[bend left=20] node[below,font=\scriptsize]{waits for 3} (p3);
+      \draw[trans, tlaRed] (p3) to[bend left=20] node[left,font=\scriptsize]{waits for 1} (p1);
+    \end{tikzpicture}
+    \column{0.55\textwidth}
+    \small
+    \begin{itemize}
+      \item All three took their left fork (6 steps: Think + TakeLeft each).
+      \item Everybody waits for the right neighbour: a \alert{cycle} of waiting.
+      \item No test would ever hit this exact timing reliably. TLC finds it in a second.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Fix 1: always take the smaller fork first}
+  \specfile{Philosophers2\_Ordered.tla}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=tiny]
+First(p)  == IF LeftFork(p) < RightFork(p)
+             THEN LeftFork(p) ELSE RightFork(p)
+Second(p) == IF LeftFork(p) < RightFork(p)
+             THEN RightFork(p) ELSE LeftFork(p)
+...
+      TakeFirst:
+        await forks[First(self)] = 0;
+        forks[First(self)] := self;
+      TakeSecond:
+        await forks[Second(self)] = 0;
+        forks[Second(self)] := self;
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+No error has been found.
+\end{lstlisting}
+    \column{0.42\textwidth}
+    \small
+    \begin{itemize}
+      \item P1: 1 then 2. P2: 2 then 3. \alert{P3: 1 then 3} (not 3 then 1).
+      \item A waiting cycle would need someone to hold a \emph{bigger} fork while waiting for a
+            \emph{smaller} one --- impossible now.
+      \item Real world: always lock accounts / rows in a fixed order (e.g.\ by id).
+    \end{itemize}
+    \small Also checked: \code{NoNeighboursEat}.
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Fix 2: the polite philosopher, with \texttt{goto}}
+  \specfile{Philosophers3\_Polite.tla}
+  \begin{columns}[T]
+    \column{0.52\textwidth}
+\begin{lstlisting}[style=tiny]
+  Think:
+    while TRUE do
+      TakeLeft:
+        await forks[LeftFork(self)] = 0;
+        forks[LeftFork(self)] := self;
+      TakeRight:
+        if forks[RightFork(self)] = 0 then
+          forks[RightFork(self)] := self;
+        else
+          forks[LeftFork(self)] := 0;
+          goto Think;          \* start over
+        end if;
+      Eat:           \* label needed
+        skip;
+      ...
+\end{lstlisting}
+    \column{0.45\textwidth}
+    \small
+    \begin{itemize}
+      \item \code{goto L;} jumps to label \code{L}; the jump is part of the current step.
+      \item The statement after a \code{goto} (or after an \code{if} containing one) must have a label.
+      \item \code{TakeRight} is never blocked, so nobody holds a fork while waiting.
+            TLC: \alert{no deadlock}.
+    \end{itemize}
+    \begin{pitfall}
+      Use \texttt{goto} sparingly. Like in C, it makes code hard to follow.
+    \end{pitfall}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Procedures}
+% =====================================================================
+
+\begin{frame}[fragile]{\texttt{procedure}, \texttt{call}, \texttt{return}}
+  \specfile{Procedure1\_Add.tla}\quad (\code{EXTENDS Integers, Sequences})
+  \begin{columns}[T]
+    \column{0.34\textwidth}
+\begin{lstlisting}[style=tiny]
+procedure Add(amount)
+variables seen = 0;
+begin
+  Acquire:
+    await ~locked;
+    locked := TRUE;
+  Read:
+    seen := counter;
+  Write:
+    counter := seen + amount;
+  Release:
+    locked := FALSE;
+    return;
+end procedure;
+\end{lstlisting}
+    \column{0.28\textwidth}
+\begin{lstlisting}[style=tiny]
+process worker \in 1..2
+begin
+  First:
+    call Add(1);
+  Second:
+    call Add(2);
+  Finish:
+    skip;
+end process;
+\end{lstlisting}
+    \scriptsize A label is required after each \code{call}.
+\begin{lstlisting}[style=tiny]
+Correct == AllDone
+        => counter = 6
+\end{lstlisting}
+    \column{0.35\textwidth}
+    \footnotesize
+    \begin{itemize}
+      \item A \code{procedure} is like a function in C: a parameter (\code{amount}),
+            local variables (\code{seen}), and its own \alert{labels}.
+      \item \code{call Add(1);} jumps in; \code{return;} jumps back.
+      \item Procedures come \emph{after} \code{define}/macros and \emph{before} the processes.
+      \item Each call gets fresh local variables.
+    \end{itemize}
+    TLC: \alert{no error} --- the lock inside \code{Add} prevents lost updates.
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Procedures: the rules}
+  \begin{itemize}
+    \item The statement after a \code{call} must have a \alert{label} (that is where \code{return} comes back to).
+    \item The procedure body starts with a label; \code{return} ends a step.
+    \item The translation keeps a \emph{call stack} (a sequence) $\Rightarrow$ \code{EXTENDS Sequences}.
+    \item In a trace, \code{pc[1] = "Read"} may mean ``worker 1 is inside \code{Add}, at \code{Read}''.
+  \end{itemize}
+  \vspace{0.3em}
+  \begin{center}
+  \small
+  \begin{tabular}{lcc}
+    \toprule
+    & \texttt{macro} (lecture 2) & \texttt{procedure} \\
+    \midrule
+    may contain labels (several steps) & \no & \yes \\
+    may contain \texttt{await}         & \yes & \yes \\
+    own local variables                & \no & \yes \\
+    how it works                       & copy-paste of text & real call and return \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \small Rule of thumb: one-step helper $\to$ \texttt{macro}; several steps $\to$ \texttt{procedure}.
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{A teaser: what invariants cannot see}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    Take the \emph{fixed} philosophers (ordered forks). No deadlock. But:
+    \begin{itemize}
+      \item Could P1 and P2 keep eating, again and again,
+      \item while P3 waits \alert{forever} for fork 1?
+    \end{itemize}
+    That is \textbf{starvation}. Nobody is stuck in a deadlock --- the system keeps moving ---
+    yet one process never makes progress.
+    \column{0.4\textwidth}
+    \begin{tikzpicture}[node distance=8mm]
+      \node[snap, font=\small] (a) {P1 eats};
+      \node[snap, font=\small, right=of a] (b) {P2 eats};
+      \draw[trans] (a) to[bend left=30] (b);
+      \draw[trans] (b) to[bend left=30] (a);
+      \node[badsnap, font=\small, below=10mm of $(a)!0.5!(b)$] {P3: still hungry \dots};
+    \end{tikzpicture}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{keyidea}
+    ``P3 \emph{eventually} eats'' is not about one state --- it is about the whole (infinite) behaviour.
+    No invariant can express it. \alert{Lecture 6: temporal logic.}
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{Recap}
+  \begin{recap}
+    \begin{itemize}
+      \item \texttt{process Name = id} and \texttt{process name \textbackslash in Set};
+            \texttt{self} is the current process's id; \texttt{pc} becomes a function.
+      \item Process-local \texttt{variables}: one private copy per process.
+      \item \alert{One label = one atomic step.} Between steps, anything may interleave.
+            Labels are claims about what the real system does atomically.
+      \item \texttt{await} disables a step until its condition holds.
+      \item Check-then-act in two steps is a bug (lost update, naive lock); fix it with atomicity or an algorithm like Peterson's.
+      \item Deadlock = nobody can move but not all are done. TLC checks it by default.
+            Fix by ordering resources (or by backing off with \texttt{goto}).
+      \item \texttt{procedure} / \texttt{call} / \texttt{return}: label after each \texttt{call}; needs \texttt{Sequences}.
+    \end{itemize}
+  \end{recap}
+\end{frame}
+
+\begin{frame}{Exercises (1/2)}
+  \begin{tryit}[Exercise 1 --- count the orderings]
+    Run \texttt{CounterLabels1}, \texttt{2} and \texttt{3}. Compare the number of distinct states
+    TLC reports. Then change the process set to \texttt{1..3} and run again. What grows fastest?
+  \end{tryit}
+  \begin{tryit}[Exercise 2 --- Peterson, broken]
+    Run \texttt{Peterson2\_Swapped.tla}. Read the error trace and explain in one sentence
+    \emph{why} swapping two lines lets both processes in.
+  \end{tryit}
+  \begin{tryit}[Exercise 3 --- the shelf]
+    In \texttt{Buffer2\_Await.tla}, add an invariant saying that the customer never eats
+    more loaves than were baked. Then try \texttt{Capacity = 1}. Is the spec still correct?
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Exercises (2/2)}
+  \begin{tryit}[Exercise 4 --- four philosophers]
+    Run \texttt{Philosophers1\_Deadlock} with \texttt{N = 4}. Then make only philosopher \texttt{N}
+    take its \emph{right} fork first (``one left-handed philosopher''). Does the deadlock disappear?
+  \end{tryit}
+  \begin{tryit}[Exercise 5 --- procedures and races]
+    In \texttt{Procedure1\_Add.tla}, delete the labels \texttt{Acquire} and \texttt{Release}
+    together with their statements (keep \texttt{return}!). Predict the smallest final \texttt{counter} TLC
+    can reach. Then check your prediction with an invariant.
+  \end{tryit}
+  \begin{tryit}[Exercise 6 --- a lock as procedures (harder)]
+    Rewrite \texttt{Lock2\_Atomic.tla} with two procedures \texttt{Lock()} and \texttt{Unlock()}
+    and let each process enter the critical section twice. Check \texttt{MutualExclusion}
+    (careful: what is \texttt{pc[self]} while inside the critical section now?).
+  \end{tryit}
+\end{frame}
+
+\end{document}

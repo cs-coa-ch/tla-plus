@@ -1,0 +1,840 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../common/preamble.tex}
+
+\title{Lecture 4: Constants, Models, and Imports}
+\subtitle{TLA+ and PlusCal --- a slow, practical introduction}
+\date{}
+\author{}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{frame}{Where we are}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{What you already know}
+    \begin{itemize}
+      \item PlusCal: variables, \texttt{while}, \texttt{if}, \texttt{with}, \texttt{either}
+      \item invariants in a \texttt{.cfg} file
+      \item sets, sequences, structures
+      \item operators, \texttt{define}, quantifiers \texttt{\textbackslash A}, \texttt{\textbackslash E}
+      \item functions \texttt{[x \textbackslash in S |-> e]}, \texttt{EXCEPT}
+      \item \texttt{CHOOSE}, \texttt{RECURSIVE}
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{What has been annoying so far}
+    \begin{itemize}
+      \item sizes like ``3 accounts'' are \alert{hard-coded} in the spec
+      \item every spec starts from scratch: helpers are copy-pasted
+      \item we never asked: \emph{how big} should a model be?
+    \end{itemize}
+    \begin{keyidea}
+      Today: separate the \alert{spec} (the rules) from the \alert{model}
+      (the concrete sizes we check), and share code between specs.
+    \end{keyidea}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Today's goals}
+  By the end of this lecture you can
+  \begin{enumerate}
+    \item replace magic numbers by a \textbf{\texttt{CONSTANT}} and set it in the \texttt{.cfg}
+    \item protect a spec against silly values with \textbf{\texttt{ASSUME}}
+    \item use \textbf{model values} instead of strings like \texttt{"u1"}
+    \item tell TLC that users are interchangeable: \textbf{\texttt{SYMMETRY}}
+    \item choose a \textbf{model size} that is small but still finds bugs
+    \item write your \textbf{own module} and use it with \texttt{EXTENDS} or \texttt{INSTANCE}
+  \end{enumerate}
+  \vspace{0.5em}
+  Running examples: a \alert{bank with $N$ accounts}, \alert{cinema seat booking}.
+\end{frame}
+
+% =====================================================================
+\section{Why constants?}
+% =====================================================================
+
+\begin{frame}[fragile]{A bank with three accounts}
+  A clerk moves money between accounts, forever. Every account starts with 2~CHF.
+  \specfile{Bank1\_Hardcoded.tla}
+\begin{lstlisting}[style=tiny]
+variables money = [a \in (@\alert{1..3}@) |-> 2];
+begin
+  Transfer:
+    while TRUE do
+      with from \in (@\alert{1..3}@),
+           to   \in (@\alert{(1..3)}@) \ {from},
+           amt  \in 1..money[from] do
+        money := [money EXCEPT ![from] = money[from] - amt,
+                               ![to]   = money[to]   + amt];
+      end with;
+    end while;
+\end{lstlisting}
+  \vspace{-0.6em}
+\begin{lstlisting}[style=tiny]
+TypeOK      == money \in [(@\alert{1..3}@) -> 0..(@\alert{6}@)]
+NoOverdraft == \A a \in (@\alert{1..3}@) : money[a] >= 0
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{TLC is happy \dots}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.     (abridged)
+\end{lstlisting}
+  \pause
+  \dots{} but your manager asks: \alert{``What about a bank with 5 accounts?''}
+  \begin{itemize}
+    \item Find and change \alert{every} \code{1..3} (five places!)
+    \item \dots{} and the \code{6} in \code{TypeOK} (it is $2 \cdot 3$)
+    \item Forget one place $\Rightarrow$ the spec silently checks something else.
+  \end{itemize}
+  \pause
+  \begin{analogy}[Magic numbers]
+    In code you would never write \texttt{for i in range(3)} in ten places.
+    You write \texttt{NUM\_ACCOUNTS = 3} once. TLA+ has the same idea:
+    a \alert{constant}.
+  \end{analogy}
+\end{frame}
+
+% =====================================================================
+\section{CONSTANT}
+% =====================================================================
+
+\begin{frame}[fragile]{Declaring a constant}
+  \specfile{Bank2\_Constant.tla}
+\begin{lstlisting}[style=tiny]
+EXTENDS Integers
+(@\alert{CONSTANT N}@)              \* how many accounts the bank has
+Accounts == 1..N
+
+(*--algorithm bank
+variables money = [a \in Accounts |-> 2];
+begin
+  Transfer:
+    while TRUE do
+      with from \in Accounts, to \in Accounts \ {from},
+           amt  \in 1..money[from] do ...
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{CONSTANT N} says: ``there is a value called \code{N}; the spec does not say which.''
+    \item \code{Accounts == 1..N} is an ordinary operator --- one place to change.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Giving the constant a value: the \texttt{.cfg}}
+  \begin{columns}[T]
+    \column{0.42\textwidth}
+    \specfile{Bank2\_Constant.cfg}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+CONSTANTS
+  N = 3
+INVARIANT TypeOK
+INVARIANT NoOverdraft
+\end{lstlisting}
+    \column{0.54\textwidth}
+    \begin{itemize}
+      \item The \emph{spec} is the same for every bank size.
+      \item The \emph{model} (= the \texttt{.cfg}) picks one size to check.
+      \item 5 accounts? Change \alert{one line}: \code{N = 5}.
+    \end{itemize}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{keyidea}[Spec vs.\ model]
+    \textbf{Spec}: the rules of the system, for \emph{any} size.\\
+    \textbf{Model}: one concrete, finite instance that TLC can check.\\
+    You often keep \alert{several} models for the same spec.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Several constants at once}
+  One \code{CONSTANT} line per constant, or a list with \code{CONSTANTS}:
+\begin{lstlisting}[style=small]
+CONSTANTS
+  N,           \* number of accounts
+  Start,       \* starting balance of each account
+  MaxAmount    \* largest single transfer
+\end{lstlisting}
+  and in the \texttt{.cfg}:
+\begin{lstlisting}[style=cfg]
+CONSTANTS
+  N         = 3
+  Start     = 2
+  MaxAmount = 1
+\end{lstlisting}
+  \small Values in the \texttt{.cfg} are simple: numbers, strings, \code{TRUE}/\code{FALSE},
+  sets of those like \code|{1, 2}|, and \emph{model values} (soon).
+\end{frame}
+
+\begin{frame}[fragile]{The \texttt{.cfg} file in detail}
+  \small
+  \begin{tabular}{>{\ttfamily}l p{0.62\textwidth}}
+    \toprule
+    \normalfont Keyword & Meaning \\
+    \midrule
+    SPECIFICATION Spec   & which behaviours to explore (\texttt{Spec} is made by the translator) \\
+    CONSTANTS N = 3      & give a value to each constant \\
+    INVARIANT TypeOK     & must be true in \alert{every} reachable state (may repeat) \\
+    PROPERTY Liveness    & a temporal property --- ``eventually'' (lecture 6) \\
+    SYMMETRY Symm        & treat renamed states as equal (later today) \\
+    CHECK\_DEADLOCK FALSE & do not report deadlocks (lecture 5) \\
+    \bottomrule
+  \end{tabular}
+  \vspace{0.5em}
+  \begin{itemize}
+    \item The \texttt{.cfg} only \alert{names} things: \texttt{TypeOK} must be defined in the spec.
+    \item Comments start with \code|\*|, just like in TLA+.
+    \item In VS Code, the \texttt{.cfg} next to \texttt{Foo.tla} must be called \texttt{Foo.cfg}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Pitfall: forgetting a value}
+  Remove the line \code{N = 3} from the \texttt{.cfg} and run TLC:
+\begin{lstlisting}[style=tlc]
+Error: The constant parameter N is not assigned a value
+by the configuration file.                              (abridged)
+\end{lstlisting}
+  \begin{pitfall}[Every constant needs a value]
+    TLC refuses to start until \emph{every} declared constant has a value.
+    Good: it cannot silently check with a ``default''.
+  \end{pitfall}
+  \begin{tryit}
+    In \texttt{Bank2\_Constant.cfg} set \texttt{N = 4}, then \texttt{N = 5}.
+    How long does TLC take? (We will predict the state counts in a few slides.)
+  \end{tryit}
+\end{frame}
+
+% =====================================================================
+\section{ASSUME}
+% =====================================================================
+
+\begin{frame}[fragile]{What does \texttt{N = 1} mean?}
+  Somebody sets \code{N = 1}. Look at the transfer:
+\begin{lstlisting}[style=small]
+with from \in Accounts, to \in Accounts \ {from}, ...
+\end{lstlisting}
+  \begin{itemize}
+    \item With \code|Accounts = {1}|: \code|to \in {}| --- there is \alert{no} receiver.
+    \item The \code{with} can never run; the bank is stuck in its first state.
+    \item TLC reports a confusing error (a \emph{deadlock}, lecture 5) ---
+          about the model, not about a bug in the bank.
+    \item \code{N = -2} or \code{N = "three"} would be even sillier.
+  \end{itemize}
+  \begin{keyidea}
+    Some constant values make no sense. Write that down \alert{in the spec},
+    so a wrong model is rejected \emph{before} anything is checked.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{ASSUME}: a precondition for the model}
+  \specfile{Bank3\_Assume.tla}
+\begin{lstlisting}[style=small]
+CONSTANT N              \* how many accounts the bank has
+
+(@\alert{ASSUME N \textbackslash in Nat /\textbackslash\ N >= 2}@)   \* a transfer needs two different accounts
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{ASSUME} is followed by a boolean expression about \alert{constants}.
+    \item TLC evaluates it \alert{once}, before exploring any state.
+    \item It cannot mention variables (they do not exist yet).
+    \item \code{Nat} is the set $\{0, 1, 2, \dots\}$ (from \code{Naturals}/\code{Integers}).
+  \end{itemize}
+  \begin{analogy}
+    \texttt{ASSUME} is like an \texttt{assert} at the top of \texttt{main()} that
+    checks the command-line arguments.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{What TLC reports for a bad model}
+  \specfile{Bank3\_Assume.cfg} (on purpose: \code{N = 1})
+\begin{lstlisting}[style=tlc]
+Error: Assumption line 9, col 8 to line 9, col 27 of module
+Bank3_Assume is false.                                  (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item Clear message, pointing at the line of the \code{ASSUME}.
+    \item No states are explored at all.
+    \item Fix the \emph{model} (\code{N = 3}), not the spec.
+  \end{itemize}
+  \begin{tryit}
+    Run \texttt{Bank3\_Assume}. Then change the \texttt{.cfg} to \texttt{N = 3} and run again.
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Good things to \texttt{ASSUME}}
+  \begin{center}
+  \begin{tabular}{ll}
+    \toprule
+    In plain words & In TLA+ \\
+    \midrule
+    $N$ is a positive whole number    & \texttt{N \textbackslash in Nat /\textbackslash\ N > 0} \\
+    at least two users                & \texttt{Cardinality(Users) >= 2} \\
+    the limit is not bigger than the capacity & \texttt{Limit <= Capacity} \\
+    the ``no seat'' marker is not a seat & \texttt{NoSeat \textbackslash notin Seats} \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{keyidea}
+    \texttt{ASSUME} documents \alert{what the spec needs} from the world.
+    Readers learn the intended range; TLC enforces it.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{Model values}
+% =====================================================================
+
+\begin{frame}[fragile]{Accounts with names}
+  Numbers \code{1..N} are fine for a bank. But often the things are \alert{people}, \alert{seats}, \alert{servers}.
+  First idea: strings.
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+\begin{lstlisting}[style=cfg]
+CONSTANTS
+  Users = {"alice", "bob", "carol"}
+\end{lstlisting}
+    \column{0.48\textwidth}
+\begin{lstlisting}[style=small]
+CONSTANT Users
+variables money = [u \in Users |-> 2];
+\end{lstlisting}
+  \end{columns}
+  \pause
+  \textbf{Problems with strings}
+  \begin{itemize}
+    \item A typo like \code{"alcie"} somewhere in the spec is just \emph{another valid value}.
+    \item The spec can accidentally depend on the names
+          (e.g.\ compare \code{u = "bob"}) --- then the model checks a special case.
+    \item TLC cannot know that \code{"alice"} and \code{"bob"} are interchangeable
+          $\Rightarrow$ no symmetry savings (soon).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Model values}
+  In the \texttt{.cfg}, write names \alert{without quotes}:
+  \specfile{Bank4\_Users.cfg}
+\begin{lstlisting}[style=cfg]
+CONSTANTS
+  Users = {u1, u2, u3}
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{u1}, \code{u2}, \code{u3} are not defined anywhere: TLC makes them \alert{model values}.
+    \item A model value is \alert{equal only to itself}. It is not a number, not a string.
+    \item You can put them in sets, use them as function keys, compare them with \code{=}.
+    \item You cannot do arithmetic with them or ask for their ``name'' in the spec.
+  \end{itemize}
+  \begin{analogy}
+    Model values are like anonymous tokens: ``customer A'', ``customer B''.
+    We only care that they are \emph{different}, not what they are called.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{The bank with model values}
+  \specfile{Bank4\_Users.tla}
+\begin{lstlisting}[style=tiny]
+EXTENDS Integers, FiniteSets
+CONSTANT Users          \* the account holders
+ASSUME Cardinality(Users) >= 2
+
+(*--algorithm bank
+variables money = [u \in Users |-> 2];
+begin
+  Transfer:
+    while TRUE do
+      with from \in Users, to \in Users \ {from},
+           amt  \in 1..money[from] do
+        money := [money EXCEPT ![from] = money[from] - amt,
+                               ![to]   = money[to]   + amt];
+      end with; ...
+\end{lstlisting}
+  \small Nothing in the spec knows how many users there are, or what they are called.
+\end{frame}
+
+\begin{frame}[fragile]{A single model value as ``nothing''}
+  Model values are also handy as a ``\texttt{null}'' marker:
+\begin{lstlisting}[style=small]
+CONSTANTS Seats, Customers, NoSeat
+ASSUME NoSeat \notin Seats    \* \notin means "is not an element of"
+
+variables choice = [c \in Customers |-> NoSeat];   \* nobody has chosen yet
+\end{lstlisting}
+\begin{lstlisting}[style=cfg]
+CONSTANTS
+  Seats     = {s1, s2}
+  Customers = {c1, c2}
+  NoSeat    = NoSeat
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{NoSeat = NoSeat} reads: ``the constant \code{NoSeat} is the model value \code{NoSeat}''.
+    \item Better than \code{0} or \code{""}: it can never be confused with a real seat.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{Symmetry}
+% =====================================================================
+
+\begin{frame}{Many states tell the same story}
+  Three users, 6~CHF in total. These three states are ``the same'' up to renaming:
+  \begin{center}
+  \begin{tikzpicture}[node distance=5mm]
+    \node[snap] (a) {u1 $\mapsto$ 4\\u2 $\mapsto$ 1\\u3 $\mapsto$ 1};
+    \node[snap, right=of a] (b) {u1 $\mapsto$ 1\\u2 $\mapsto$ 4\\u3 $\mapsto$ 1};
+    \node[snap, right=of b] (c) {u1 $\mapsto$ 1\\u2 $\mapsto$ 1\\u3 $\mapsto$ 4};
+    \node[right=8mm of c, text width=5cm, font=\small]
+      {``one user has 4, the other two have 1 each''};
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item Nothing in the spec treats \texttt{u1} differently from \texttt{u2}.
+    \item If \texttt{u1 $\mapsto$ 4, \dots} has no bug ahead, then neither has \texttt{u2 $\mapsto$ 4, \dots}
+    \item So TLC could explore \alert{one} of them and skip the others.
+  \end{itemize}
+  \begin{keyidea}
+    \textbf{Symmetry}: if renaming the users cannot change the outcome,
+    TLC only needs to check one state per ``renaming group''.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Telling TLC about symmetry}
+  \specfile{Bank5\_Symmetry.tla}
+\begin{lstlisting}[style=small]
+EXTENDS Integers, FiniteSets, (@\alert{TLC}@)     \* TLC provides Permutations
+...
+\* All ways of renaming the users.
+Symm == Permutations(Users)
+\end{lstlisting}
+  \specfile{Bank5\_Symmetry.cfg}
+\begin{lstlisting}[style=cfg]
+CONSTANTS
+  Users = {u1, u2, u3}
+SYMMETRY Symm
+INVARIANT TypeOK
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{Permutations(Users)}: the set of all ways to shuffle \code{Users} ($3! = 6$ of them).
+    \item \code{SYMMETRY Symm}: ``states that differ only by such a shuffle count as one''.
+    \item Works only on sets of \alert{model values} --- another reason not to use strings.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{How much does it save?}
+  Bank with 3 users, 2~CHF each (hand-computed: count the ways to split 6~CHF):
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{Without symmetry}: every split is a state
+    \begin{center}
+      $(6,0,0), (0,6,0), (0,0,6),$\\
+      $(5,1,0), (5,0,1), (1,5,0), \dots$\\[0.3em]
+      \alert{28} states
+    \end{center}
+    \column{0.48\textwidth}
+    \textbf{With symmetry}: only the ``shapes''
+    \begin{center}
+      $6{+}0{+}0$,\ $5{+}1{+}0$,\ $4{+}2{+}0$,\ $4{+}1{+}1$,\\
+      $3{+}3{+}0$,\ $3{+}2{+}1$,\ $2{+}2{+}2$\\[0.3em]
+      \alert{7} groups
+    \end{center}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{itemize}
+    \item The more interchangeable things, the bigger the saving (up to $N!$ times fewer).
+    \item Run both \texttt{Bank4\_Users} and \texttt{Bank5\_Symmetry} and compare the
+          number of distinct states TLC reports.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{When \emph{not} to use symmetry}
+  \begin{pitfall}[Symmetry is a promise you make]
+    If the spec treats one element specially, symmetry is \alert{wrong} and TLC may
+    miss bugs. Examples:
+    \begin{itemize}
+      \item ``\texttt{u1} is the admin and may overdraw''
+      \item \texttt{CHOOSE u \textbackslash in Users : TRUE} picks a ``first'' user that matters
+    \end{itemize}
+  \end{pitfall}
+  \begin{itemize}
+    \item Symmetry is safe for \alert{invariants} when all elements really behave alike.
+    \item Do not combine it with temporal properties (lecture 6) --- TLC may give wrong answers.
+    \item Two independent symmetric sets? Use
+          \texttt{Permutations(Seats) \textbackslash union Permutations(Customers)}.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{How big should a model be?}
+% =====================================================================
+
+\begin{frame}{How the state space grows with $N$}
+  Our bank: $N$ accounts, 2~CHF each, any transfer (hand-computed).
+  \begin{center}
+  \begin{tabular}{rrrl}
+    \toprule
+    $N$ & states & with \texttt{SYMMETRY} & feeling \\
+    \midrule
+    2 & 5        & 3   & instant \\
+    3 & 28       & 7   & instant \\
+    4 & 165      & 15  & instant \\
+    5 & 1\,001   & 30  & instant \\
+    6 & 6\,188   & 58  & a second \\
+    7 & 38\,760  & 105 & still fine \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item Each extra account multiplies the states by about \alert{6}. That is \emph{exponential} growth.
+    \item Real specs have many variables: each one multiplies. Models of size 10 are rare.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{The small scope hypothesis}
+  \begin{keyidea}[Small scope hypothesis]
+    Most design bugs already show up in \alert{small} examples:
+    2 users, 2 seats, 3 messages.
+    If a design is wrong, there is usually a \emph{short} story that shows it.
+  \end{keyidea}
+  \begin{itemize}
+    \item The double-booking bug needs two customers --- not 1\,000.
+    \item The lost-update bug from lecture 0 needs two people --- not a busy bank.
+    \item A small model checked \alert{completely} beats a big model checked partially.
+  \end{itemize}
+  \begin{pitfall}[But not \emph{too} small]
+    With \alert{one} of everything, many bugs are impossible. We will see this in a minute.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}{Strategies for choosing a model}
+  \begin{enumerate}
+    \item Start with \alert{2} of everything (2 users, 2 seats, \dots). 1 is usually too few.
+    \item Make it run in seconds. Then grow \alert{one} constant at a time to 3.
+    \item Use model values + \texttt{SYMMETRY} for interchangeable things.
+    \item Bound the infinite: \texttt{MaxAmount}, \texttt{MaxRetries}, at most $k$ messages.
+    \item Keep \alert{several} \texttt{.cfg} files: a quick one while editing,
+          a bigger one before you trust the design.
+    \item When TLC finds nothing, ask: ``\emph{could} the bug happen in a model this small?''
+  \end{enumerate}
+\end{frame}
+
+% =====================================================================
+\section{Example: cinema seat booking}
+% =====================================================================
+
+\begin{frame}[fragile]{The cinema: the story}
+  An online cinema. Each customer (1)~looks at the seat map and \alert{picks} a free seat,
+  (2)~\alert{later} pays and gets the ticket. Invariant: \emph{no seat is ever sold twice}.
+  \specfile{Cinema1\_DoubleBooking.tla}
+\begin{lstlisting}[style=tiny]
+CONSTANTS Seats, Customers, NoSeat
+ASSUME NoSeat \notin Seats
+
+variables
+  sold   = [s \in Seats |-> {}],               \* who holds a ticket for seat s
+  phase  = [c \in Customers |-> "browsing"],   \* "browsing", "chosen", "done"
+  choice = [c \in Customers |-> NoSeat];       \* the seat c is about to buy
+define
+  FreeSeats       == {s \in Seats : sold[s] = {}}
+  NoDoubleBooking == \A s \in Seats : Cardinality(sold[s]) <= 1
+end define;
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{The cinema: one step = one customer does one thing}
+\begin{lstlisting}[style=tiny]
+  Main:
+    while \E c \in Customers : phase[c] /= "done" do         \* /= means "not equal"
+      with c \in {x \in Customers : phase[x] /= "done"} do  \* pick ANY customer
+        if phase[c] = "browsing" then
+          if FreeSeats = {} then
+            phase[c] := "done";                \* sold out: go home
+          else
+            with s \in FreeSeats do            \* pick a seat
+              choice[c] := s;
+              phase[c]  := "chosen";
+            end with;
+          end if;
+        else
+          \* phase[c] = "chosen": pay for the seat picked earlier
+          sold[choice[c]] := sold[choice[c]] \union {c};
+          phase[c] := "done";
+        end if;
+      end with;
+    end while;
+\end{lstlisting}
+  \small The \code{with c} lets TLC try \alert{every order} in which the customers act ---
+  without processes (those come in lecture 5).
+\end{frame}
+
+\begin{frame}[fragile]{Model A: one customer}
+  \specfile{Cinema1\_OneCustomer.cfg}
+  \begin{columns}[T]
+    \column{0.42\textwidth}
+\begin{lstlisting}[style=cfg]
+CONSTANTS
+  Seats     = {s1, s2}
+  Customers = {c1}
+  NoSeat    = NoSeat
+INVARIANT NoDoubleBooking
+\end{lstlisting}
+    \column{0.54\textwidth}
+\begin{lstlisting}[style=tlc]
+Model checking completed.
+No error has been found.  (abridged)
+\end{lstlisting}
+  \end{columns}
+  \pause
+  \begin{itemize}
+    \item One customer picks a seat, then pays. Nobody else can interfere.
+    \item TLC checked \alert{every} behaviour --- of this tiny world.
+    \item ``No error'' means: \emph{no bug with one customer}. Nothing more!
+  \end{itemize}
+  \begin{pitfall}[A green result can be a lie of omission]
+    A model that is too small cannot show the bug. TLC answers exactly
+    the question you asked --- not the one you meant.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{Model B: two customers}
+  \specfile{Cinema1\_DoubleBooking.cfg}:\ \ \code|Customers = {c1, c2}|, \code|Seats = {s1, s2}|
+\begin{lstlisting}[style=tlc]
+Error: Invariant NoDoubleBooking is violated.         (abridged)
+\end{lstlisting}
+  \begin{center}
+  \begin{tikzpicture}[node distance=3mm]
+    \node[snap] (s1) {all browsing\\sold: all \{\}};
+    \node[snap, right=of s1] (s2) {c1 chose s1};
+    \node[snap, right=of s2] (s3) {c2 chose s1\\(still free!)};
+    \node[snap, right=of s3] (s4) {c1 pays\\sold[s1]=\{c1\}};
+    \node[badsnap, right=of s4] (s5) {c2 pays\\sold[s1]=\{c1,c2\}};
+    \draw[trans] (s1)--(s2); \draw[trans] (s2)--(s3); \draw[trans] (s3)--(s4); \draw[trans] (s4)--(s5);
+  \end{tikzpicture}
+  \end{center}
+  \small (TLC may pick other names, e.g.\ \texttt{c2} first or seat \texttt{s2} --- by symmetry, the same story.)
+  \begin{keyidea}
+    The seat was free when c2 \emph{looked}, but not when c2 \emph{paid}.
+    Check-then-act in two steps is a classic race. It needs \alert{two} customers to show up.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{The fix: check again when paying}
+  \specfile{Cinema2\_Fixed.tla}
+\begin{lstlisting}[style=small]
+        else
+          \* phase[c] = "chosen": pay, but only if the seat is STILL free
+          if sold[choice[c]] = {} then
+            sold[choice[c]] := {c};
+            phase[c] := "done";
+          else
+            phase[c] := "browsing";            \* too late: look again
+          end if;
+        end if;
+...
+Symm == Permutations(Seats) \union Permutations(Customers)
+\end{lstlisting}
+  \begin{itemize}
+    \item Check and sell happen in \alert{one step} (one label) --- nobody can sneak in between.
+    \item The model uses 3 seats, 3 customers and \code{SYMMETRY Symm}. TLC: no error.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{Modules: EXTENDS and INSTANCE}
+% =====================================================================
+
+\begin{frame}[fragile]{\texttt{EXTENDS}, revisited}
+\begin{lstlisting}[style=small]
+EXTENDS Integers, FiniteSets, TLC
+\end{lstlisting}
+  \begin{itemize}
+    \item Copies \alert{all definitions} of those modules into ours, as if we had typed them.
+    \item \code{Integers}: \code{+}, \code{-}, \code{..}, \code{Nat}, \code{Int};\ \
+          \code{FiniteSets}: \code{Cardinality};\ \
+          \code{TLC}: \code{Permutations}, \code{assert}, \code{print}.
+    \item These are \emph{standard modules}, shipped with TLC.
+          (Appendix B lists them all.)
+  \end{itemize}
+  \begin{keyidea}
+    A module is just a \texttt{.tla} file with definitions.
+    Nothing stops us from writing \alert{our own}.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Writing our own module}
+  \specfile{Money.tla} --- in the same folder as the bank specs
+\begin{lstlisting}[style=small]
+---- MODULE Money ----
+EXTENDS Integers
+
+\* Sum of f[x] over all x in the set S.
+RECURSIVE SumOver(_, _)
+SumOver(f, S) ==
+  IF S = {} THEN 0
+  ELSE LET x == CHOOSE y \in S : TRUE
+       IN  f[x] + SumOver(f, S \ {x})
+
+Total(f)   == SumOver(f, DOMAIN f)
+Richest(f) == {a \in DOMAIN f : \A b \in DOMAIN f : f[b] <= f[a]}
+====
+\end{lstlisting}
+  \small No variables, no algorithm, no \texttt{.cfg}: just a library of operators.
+\end{frame}
+
+\begin{frame}[fragile]{Using it}
+  \specfile{Bank6\_Module.tla}
+\begin{lstlisting}[style=small]
+EXTENDS Integers, FiniteSets, (@\alert{Money}@)
+...
+MoneyConserved == Total(money) = 2 * Cardinality(Users)   \* from Money.tla
+\end{lstlisting}
+  \specfile{Bank6\_Module.cfg}
+\begin{lstlisting}[style=cfg]
+CONSTANTS
+  Users = {u1, u2, u3}
+INVARIANT TypeOK
+INVARIANT MoneyConserved
+\end{lstlisting}
+  \begin{itemize}
+    \item TLC looks for \texttt{Money.tla} \alert{next to the spec}, then in the standard library.
+    \item New invariant for free: \emph{money is never created or destroyed}. TLC: no error.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Pitfalls with \texttt{EXTENDS}}
+  \begin{pitfall}[Name clashes]
+    If our spec and \texttt{Money.tla} both define \texttt{Total},
+    the parser reports that \texttt{Total} is defined twice. Every name may exist only once.
+  \end{pitfall}
+  \begin{pitfall}[Constants travel along]
+    If an extended module declares \texttt{CONSTANT Limit}, then \texttt{Limit} becomes
+    a constant of \emph{our} spec, and our \texttt{.cfg} must give it a value.
+  \end{pitfall}
+  \small Both problems have the same remedy: \texttt{INSTANCE}.
+\end{frame}
+
+\begin{frame}[fragile]{A module with a parameter}
+  \specfile{Capacity.tla}
+\begin{lstlisting}[style=small]
+---- MODULE Capacity ----
+EXTENDS Naturals
+
+CONSTANT Limit             \* how many people fit in
+
+IsFull(n) == n >= Limit
+Fits(n)   == n \in 0..Limit
+====
+\end{lstlisting}
+  A cinema has a \alert{small} hall (2 people) and a \alert{big} hall (4 people).
+  We want to use \code{Capacity} twice, with \emph{different} limits.
+  \code{EXTENDS} cannot do that: there would be only one \code{Limit}.
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{INSTANCE \dots{} WITH}: plug in the parameter}
+  \specfile{Halls.tla}
+\begin{lstlisting}[style=tiny]
+EXTENDS Integers
+Small == INSTANCE Capacity WITH Limit <- 2
+Big   == INSTANCE Capacity WITH Limit <- 4
+(*--algorithm halls
+variables inSmall = 0, inBig = 0;
+begin
+  Enter:
+    while ~(Small!IsFull(inSmall) /\ Big!IsFull(inBig)) do
+      either
+        if ~Small!IsFull(inSmall) then inSmall := inSmall + 1; end if;
+      or
+        if ~Big!IsFull(inBig) then inBig := inBig + 1; end if;
+      end either;
+    end while; ...
+SeatsOK == Small!Fits(inSmall) /\ Big!Fits(inBig)
+\end{lstlisting}
+  \vspace{-0.4em}
+  \small \code{WITH Limit <- 2}: in this copy, \code{Limit} is 2.\quad
+  \code{Small!IsFull}: \code{IsFull} of the copy \code{Small}.
+\end{frame}
+
+\begin{frame}[fragile]{Namespaces: \texttt{M == INSTANCE Foo}}
+  \begin{itemize}
+    \item \code{M == INSTANCE Foo} imports \code{Foo}'s definitions \alert{under a prefix}:
+          \code{M!Op}, \code{M!Other(x)}.
+    \item Two copies, two prefixes: \code{Small!IsFull} and \code{Big!IsFull} do not clash.
+    \item Works without parameters too: \code{S == INSTANCE Sequences}, then \code{S!Len(x)}.
+    \item \code{WITH} may be left out for a constant that has the \alert{same name}
+          in our spec --- it is then substituted automatically.
+    \item \code{INSTANCE Foo WITH ...} without \code{M ==} imports without prefix
+          (like \code{EXTENDS}, but with substitution).
+  \end{itemize}
+  \begin{analogy}
+    \texttt{EXTENDS Foo} is like \texttt{from foo import *} in Python.\\
+    \texttt{M == INSTANCE Foo} is like \texttt{import foo as M}
+    --- plus the possibility to set the module's parameters.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}{\texttt{EXTENDS} vs.\ \texttt{INSTANCE}}
+  \begin{center}
+  \begin{tabular}{lcc}
+    \toprule
+    & \texttt{EXTENDS Foo} & \texttt{M == INSTANCE Foo} \\
+    \midrule
+    names usable as             & \texttt{Op}         & \texttt{M!Op} \\
+    \texttt{Foo}'s constants    & become ours (\texttt{.cfg}!) & set with \texttt{WITH} \\
+    use the module twice        & \no                 & \yes \\
+    risk of name clashes        & higher              & none \\
+    typical use                 & standard + helper modules & parameterised modules \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \vspace{0.5em}
+  \small Rule of thumb: \texttt{EXTENDS} for libraries of helpers (like \texttt{Money}),
+  \texttt{INSTANCE} when the module has parameters or you need it more than once.
+  (\texttt{INSTANCE} can also substitute \emph{variables} --- that is refinement, a later topic.)
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Recap}
+  \begin{recap}
+    \begin{itemize}
+      \item \textbf{\texttt{CONSTANT}} in the spec, value in the \texttt{.cfg}: spec = rules, model = one size.
+      \item \textbf{\texttt{ASSUME}} rejects nonsensical models before checking starts.
+      \item \textbf{Model values} (\texttt{Users = \{u1, u2\}}) are anonymous, distinct tokens --- better than strings.
+      \item \textbf{\texttt{SYMMETRY}} with \texttt{Permutations} lets TLC skip renamed copies of states.
+      \item State spaces grow exponentially: start with 2 of everything, grow one constant at a time.
+      \item A model that is too small (1 customer) passes --- and proves nothing about 2.
+      \item \textbf{\texttt{EXTENDS}} copies definitions; \textbf{\texttt{M == INSTANCE Foo WITH \dots}} gives a prefixed, parameterised copy.
+    \end{itemize}
+  \end{recap}
+\end{frame}
+
+\begin{frame}{Exercises (1/2)}
+  \begin{tryit}[Exercise 1 --- predict, then check]
+    Run \texttt{Bank2\_Constant} with \texttt{N = 2}, \texttt{3}, \texttt{4}, \texttt{5}.
+    Compare the number of distinct states with the table in this lecture.
+  \end{tryit}
+  \begin{tryit}[Exercise 2 --- more constants]
+    In \texttt{Bank2\_Constant.tla} replace the starting balance \texttt{2} by a new constant
+    \texttt{Start}. Add an \texttt{ASSUME} that \texttt{Start} is at least 1, and fix
+    \texttt{TypeOK}. Try \texttt{Start = 0} --- what does TLC say?
+  \end{tryit}
+  \begin{tryit}[Exercise 3 --- symmetry pays off]
+    Run \texttt{Bank4\_Users} and \texttt{Bank5\_Symmetry} with \texttt{Users = \{u1, u2, u3, u4\}}.
+    Compare the distinct states. Why can the saving never be larger than $4! = 24$?
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Exercises (2/2)}
+  \begin{tryit}[Exercise 4 --- how small is too small?]
+    Run \texttt{Cinema1\_DoubleBooking} with \texttt{Seats = \{s1\}} and two customers.
+    Does TLC still find the double booking? What is the \emph{smallest} model that does?
+  \end{tryit}
+  \begin{tryit}[Exercise 5 --- your own module]
+    Add the invariant ``\emph{a richest account holds at least the average amount}'' to
+    \texttt{Bank6\_Module}, using \texttt{Richest} and \texttt{Total} from \texttt{Money.tla}.
+    (Hint: avoid division --- multiply by \texttt{Cardinality(Users)} instead.)
+  \end{tryit}
+  \begin{tryit}[Exercise 6 --- a third hall]
+    In \texttt{Halls.tla} add a \texttt{Medium} hall for 3 people with another
+    \texttt{INSTANCE Capacity}. Extend the algorithm and \texttt{SeatsOK}.
+  \end{tryit}
+\end{frame}
+
+\end{document}

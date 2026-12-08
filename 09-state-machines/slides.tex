@@ -1,0 +1,1047 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../common/preamble.tex}
+
+\title{Lecture 9: State Machines}
+\subtitle{TLA+ and PlusCal --- a slow, practical introduction}
+\date{}
+\author{}
+
+% Diagram style used throughout this lecture (automata library)
+\tikzset{
+  sm/.style={->,>={Latex[length=2mm]},thick,node distance=2.2cm,
+    every state/.style={draw=tlaBlue,fill=tlaBlue!6,minimum size=11mm,
+      inner sep=1pt,font=\scriptsize\ttfamily},
+    initial text={},
+    every edge quotes/.style={font=\scriptsize,auto}},
+  lbl/.style={font=\scriptsize,midway,auto},
+  badstate/.style={draw=tlaRed,fill=tlaRed!8},
+  finalstate/.style={double,double distance=1pt},
+}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{frame}{Where we are}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{You already know}
+    \begin{itemize}
+      \item PlusCal: \texttt{while}, \texttt{either}, \texttt{with}, \texttt{macro}
+      \item \texttt{await}, processes, deadlock (L5)
+      \item \texttt{define}, operators, sets, sequences (L2--L3)
+      \item invariants and liveness: \texttt{<>}, \texttt{\textasciitilde>}, \texttt{fair} (L6)
+      \item model values and constants (L4)
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Part II so far}
+    \begin{itemize}
+      \item L7: checking \emph{algorithms}
+      \item L8: checking \emph{data structures}
+      \item \alert{today: modelling \emph{systems} that move between states}
+    \end{itemize}
+    \vspace{0.5em}
+    \begin{keyidea}
+      Nothing new in the language today. We learn a \alert{recipe}:
+      how to turn a drawing into a spec.
+    \end{keyidea}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Today's goals}
+  \begin{enumerate}
+    \item Draw a system as a \alert{state machine}: circles and labelled arrows.
+    \item Translate the drawing into PlusCal \alert{mechanically}:
+          one loop, one \texttt{either} branch per arrow, one \texttt{await} per guard.
+    \item Add \alert{invariants} that catch wrong arrows.
+    \item Repeat the recipe: door $\to$ vending machine $\to$ online order.
+    \item Let two machines \alert{talk} through a channel --- and lose messages.
+    \item A taster of \alert{refinement}: a detailed machine that ``looks like'' a simple one.
+  \end{enumerate}
+\end{frame}
+
+% =====================================================================
+\section{What is a state machine?}
+% =====================================================================
+
+\begin{frame}{State machines are everywhere}
+  \begin{center}
+  \begin{tabular}{lll}
+    \toprule
+    System & Some states & Some events \\
+    \midrule
+    Door              & open, closed, locked           & open, close, lock, unlock \\
+    Online order      & created, paid, shipped         & pay, ship, deliver, cancel \\
+    Support ticket    & new, assigned, solved, closed  & assign, solve, reopen \\
+    Phone call        & ringing, talking, ended        & accept, hang up \\
+    Traffic light     & red, green, yellow             & timer \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{analogy}[A board game]
+    The \emph{squares} are the states, the \emph{rules} say from which square
+    you may move to which other square. A game is one path over the board.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}{The four ingredients}
+  \begin{columns}[c]
+    \column{0.45\textwidth}
+    \begin{enumerate}
+      \item \textbf{States}: circles
+      \item \textbf{Start state}: the arrow from nowhere
+      \item \textbf{Transitions}: arrows, labelled with an event name
+      \item \textbf{Guard}: \emph{when} an arrow may be taken\\
+            (here: only from the state it starts in)
+    \end{enumerate}
+    \column{0.5\textwidth}
+    \centering
+    \begin{tikzpicture}[sm]
+      \node[state,initial] (c) {closed};
+      \node[state,right=of c] (o) {open};
+      \node[state,below=1.4cm of c] (l) {locked};
+      \path (c) edge[bend left=20] node[lbl] {open} (o)
+            (o) edge[bend left=20] node[lbl] {close} (c)
+            (c) edge[bend left=20] node[lbl] {lock} (l)
+            (l) edge[bend left=20] node[lbl] {unlock} (c);
+    \end{tikzpicture}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{keyidea}
+    A state machine answers one question: \alert{from here, where may I go next?}
+    Everything \emph{not} drawn is forbidden.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{The recipe, on a door}
+% =====================================================================
+
+\begin{frame}{Step 1: write the arrows down as a table}
+  \begin{columns}[c]
+    \column{0.42\textwidth}
+    \centering
+    \begin{tikzpicture}[sm]
+      \node[state,initial] (c) {closed};
+      \node[state,right=of c] (o) {open};
+      \node[state,below=1.4cm of c] (l) {locked};
+      \path (c) edge[bend left=20] node[lbl] {open} (o)
+            (o) edge[bend left=20] node[lbl] {close} (c)
+            (c) edge[bend left=20] node[lbl] {lock} (l)
+            (l) edge[bend left=20] node[lbl] {unlock} (c);
+    \end{tikzpicture}
+    \column{0.55\textwidth}
+    \begin{tabular}{lll}
+      \toprule
+      Event & From & To \\
+      \midrule
+      open   & closed & open \\
+      close  & open   & closed \\
+      lock   & closed & locked \\
+      unlock & locked & closed \\
+      \bottomrule
+    \end{tabular}
+    \vspace{1em}
+
+    Start state: \texttt{closed}.
+  \end{columns}
+  \vspace{0.5em}
+  \begin{tryit}
+    Is there an arrow from \texttt{open} to \texttt{locked}? Should there be?
+    (Real doors: you cannot lock an open door --- the bolt would hit the frame.)
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Step 2: the recipe}
+  \begin{enumerate}
+    \item \textbf{One variable} holds the current state. Its initial value is the start state.
+    \item \textbf{One loop}: \texttt{while TRUE do \dots\ end while} --- the machine runs forever.
+    \item \textbf{One \texttt{either} branch per arrow}. Inside the branch:
+    \begin{itemize}
+      \item \texttt{await} the guard (``we are in the \emph{From} state''),
+      \item assign the \emph{To} state.
+    \end{itemize}
+  \end{enumerate}
+  \vspace{0.5em}
+  \begin{keyidea}
+    \texttt{either} = ``one of these arrows is taken''.
+    \texttt{await} = ``but only an arrow that starts here''.
+    TLC tries \alert{every} arrow that is allowed, in every state.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Step 3: the spec}
+  \specfile{Door1.tla}
+\begin{lstlisting}[style=small]
+(*--algorithm door_machine
+variables door = "closed";          \* the start state
+begin
+  Loop:
+    while TRUE do
+      either   await door = "closed";  door := "open";     \* open
+      or       await door = "open";    door := "closed";   \* close
+      or       await door = "closed";  door := "locked";   \* lock
+      or       await door = "locked";  door := "closed";   \* unlock
+      end either;
+    end while;
+end algorithm; *)
+\end{lstlisting}
+  \small
+  Each line of the \code{either} is \alert{one row of the table}: \code{await} \emph{From}, assign \emph{To}.
+  One label, \code{Loop}: \alert{one arrow = one step}.
+\end{frame}
+
+\begin{frame}[fragile]{Arrow $\leftrightarrow$ branch}
+  \begin{columns}[c]
+    \column{0.38\textwidth}
+    \centering
+    \begin{tikzpicture}[sm]
+      \node[state,initial] (c) {closed};
+      \node[state,right=of c] (o) {open};
+      \node[state,below=1.4cm of c] (l) {locked};
+      \path (c) edge[bend left=20] node[lbl] {open} (o)
+            (o) edge[bend left=20] node[lbl] {close} (c)
+            (c) edge[bend left=20,tlaOrange,very thick] node[lbl] {lock} (l)
+            (l) edge[bend left=20] node[lbl] {unlock} (c);
+    \end{tikzpicture}
+    \column{0.6\textwidth}
+\begin{lstlisting}[style=small]
+or  await door = "closed";  door := "locked";
+    (@\color{tlaGray}\ \ \ \ \ \ \ $\uparrow$ \emph{From}\hspace{2.6cm}$\uparrow$ \emph{To}@)
+\end{lstlisting}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{itemize}
+    \item You can go \emph{back} from the code to the drawing: every branch is one arrow.
+    \item A reviewer who cannot read TLA+ can still check the drawing.
+    \item Comments like \code{\* lock} keep both in sync.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{What TLC reports}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.
+... 3 distinct states found ...                       (abridged)
+\end{lstlisting}
+  \begin{columns}[c]
+    \column{0.5\textwidth}
+    \begin{itemize}
+      \item TLC found exactly the 3 circles of the drawing
+            (\code{pc} is always \code{"Loop"}).
+      \item From each state it tried all 4 branches; the \code{await}s let only the drawn arrows through.
+      \item No deadlock: every state has an outgoing arrow.
+    \end{itemize}
+    \column{0.45\textwidth}
+    \begin{pitfall}[Forgot an \texttt{await}?]
+      Delete \texttt{await door = "closed"} in \emph{lock}.
+      Now an \emph{open} door can become \emph{locked}.
+      TLC still finds 3 states and \alert{no error}: every single state is
+      fine, only the \emph{arrow} is wrong.
+    \end{pitfall}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Invariants catch wrong arrows}
+% =====================================================================
+
+\begin{frame}{A more realistic door: two moving parts}
+  \begin{columns}[c]
+    \column{0.5\textwidth}
+    Real doors have a \textbf{leaf} (open/closed) and a \textbf{bolt} (in/out).
+    Two booleans give \alert{four} combinations:
+    \begin{itemize}
+      \item \texttt{isOpen}, \texttt{isLocked}
+      \item 3 of them are the states of our drawing
+      \item 1 is \alert{forbidden}: open \emph{and} locked
+    \end{itemize}
+    \column{0.48\textwidth}
+    \centering
+    \begin{tikzpicture}[node distance=5mm and 6mm]
+      \node[snap] (cc) {isOpen = FALSE\\isLocked = FALSE\\{\color{tlaGray}``closed''}};
+      \node[snap, right=of cc] (oc) {isOpen = TRUE\\isLocked = FALSE\\{\color{tlaGray}``open''}};
+      \node[snap, below=of cc] (cl) {isOpen = FALSE\\isLocked = TRUE\\{\color{tlaGray}``locked''}};
+      \node[badsnap, below=of oc] (ol) {isOpen = TRUE\\isLocked = TRUE\\{\color{tlaRed}forbidden!}};
+    \end{tikzpicture}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{keyidea}
+    With more variables, some \emph{combinations} are illegal. That is exactly
+    what an \alert{invariant} can talk about:
+    \quad ``locked $\Rightarrow$ closed''.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{The two-variable door (with a bug)}
+  \specfile{Door2\_Bolt.tla}
+\begin{lstlisting}[style=small]
+variables isOpen = FALSE, isLocked = FALSE;
+...
+      either   await ~isOpen /\ ~isLocked; isOpen := TRUE;     \* open
+      or       await isOpen;              isOpen := FALSE;    \* close
+      or       await ~isLocked;           isLocked := TRUE;   \* lock  BUG!
+      or       await isLocked;            isLocked := FALSE;  \* unlock
+      end either;
+\end{lstlisting}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    The invariant, after \code{END TRANSLATION}:
+\begin{lstlisting}[style=small]
+LockedMeansClosed == isLocked => ~isOpen
+\end{lstlisting}
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+INVARIANT TypeOK
+INVARIANT LockedMeansClosed
+\end{lstlisting}
+  \end{columns}
+  \small
+  \code{A => B} (``implies''): \emph{if} A \emph{then} B. It is only false when A is true and B is false.
+\end{frame}
+
+\begin{frame}[fragile]{TLC finds the wrong arrow}
+\begin{lstlisting}[style=tlc]
+Error: Invariant LockedMeansClosed is violated.
+State 1: <Initial predicate>   isOpen = FALSE   isLocked = FALSE
+State 2: <Loop>                isOpen = TRUE    isLocked = FALSE
+State 3: <Loop>                isOpen = TRUE    isLocked = TRUE
+                                                      (abridged)
+\end{lstlisting}
+  \begin{center}
+  \begin{tikzpicture}[node distance=8mm]
+    \node[snap] (a) {closed};
+    \node[snap, right=of a] (b) {open};
+    \node[badsnap, right=of b] (c) {open + locked};
+    \draw[trans] (a) -- node[above,font=\scriptsize]{open} (b);
+    \draw[trans] (b) -- node[above,font=\scriptsize]{lock} (c);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item Both steps are labelled \code{<Loop>}: the trace shows \emph{which label},
+          not which branch. Look at \alert{what changed} to see which arrow was taken.
+    \item Here: \code{isLocked} became \code{TRUE} while \code{isOpen} was \code{TRUE} --- the \emph{lock} arrow.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The fix: a stronger guard}
+  \specfile{Door3\_Fixed.tla}
+\begin{lstlisting}[style=small]
+      or       await ~isOpen /\ ~isLocked; isLocked := TRUE;   \* lock  (fixed)
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.
+... 3 distinct states found ...                       (abridged)
+\end{lstlisting}
+  The forbidden combination is now \alert{unreachable}: 3 of the 4 combinations are reached.
+  \begin{keyidea}[Guards and invariants work together]
+    \textbf{Guards} (\texttt{await}) keep the machine out of bad states.\\
+    \textbf{Invariants} check that the guards are \emph{strong enough}.
+    Write both --- they are two independent opinions about the same rule.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{A vending machine: states with data}
+% =====================================================================
+
+\begin{frame}{A drinks machine}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Rules}
+    \begin{itemize}
+      \item A drink costs \textbf{2} coins.
+      \item The machine accepts up to \textbf{3} coins.
+      \item \emph{buy}: if credit $\geq$ 2 and a drink is left.
+      \item \emph{refund}: gives back the whole credit.
+    \end{itemize}
+    \textbf{Small model}: the customer has 5 coins,
+    the machine holds 2 drinks.
+    \column{0.48\textwidth}
+    \textbf{Variables}
+    \begin{center}
+    \small
+    \begin{tabular}{ll}
+      \toprule
+      \texttt{wallet}  & coins in the pocket \\
+      \texttt{credit}  & coins inserted, unused \\
+      \texttt{cashbox} & coins the machine earned \\
+      \texttt{stock}   & drinks in the machine \\
+      \texttt{drinks}  & drinks the customer got \\
+      \bottomrule
+    \end{tabular}
+    \end{center}
+  \end{columns}
+  \begin{keyidea}
+    The ``state'' is no longer one word like \texttt{"closed"}. It is a
+    \alert{combination of numbers}. We draw only the most important one: \texttt{credit}.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{The machine, drawn over \texttt{credit}}
+  \begin{center}
+  \begin{tikzpicture}[sm,node distance=2.4cm]
+    \node[state,initial] (c0) {0};
+    \node[state,right=of c0] (c1) {1};
+    \node[state,right=of c1] (c2) {2};
+    \node[state,right=of c2] (c3) {3};
+    \path (c0) edge node[lbl] {coin} (c1)
+          (c1) edge node[lbl] {coin} (c2)
+          (c2) edge node[lbl] {coin} (c3);
+    \path[tlaGray] (c1) edge[bend left=30] (c0)
+          (c2) edge[bend left=35] (c0)
+          (c3) edge[bend left=40] node[lbl,swap,pos=0.5] {refund (from 1, 2, 3)} (c0);
+    \path (c2) edge[bend right=35] node[lbl,swap] {buy} (c0);
+    \path (c3) edge[bend right=35,tlaGreen,very thick] node[lbl,swap] {buy: 1 coin change} (c1);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item Circles: the value of \texttt{credit}. Arrows: \emph{coin}, \emph{buy}, \emph{refund}.
+    \item Guards also look at \emph{other} variables: \emph{coin} needs \texttt{wallet > 0},
+          \emph{buy} needs \texttt{stock > 0}.
+    \item \alert{Watch the green arrow}: buying with 3 coins must leave 1 coin of credit.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The spec (with a bug)}
+  \specfile{Vending1\_Bug.tla}
+\begin{lstlisting}[style=tiny]
+variables wallet = Money,  credit = 0,  cashbox = 0,  stock = Stock,  drinks = 0;
+  Loop:
+    while TRUE do
+      either   \* coin: insert one coin
+        await wallet > 0 /\ credit < MaxCredit;
+        wallet := wallet - 1;  credit := credit + 1;
+      or       \* buy: enough credit and a drink left
+        await credit >= Price /\ stock > 0;
+        cashbox := cashbox + Price;  (@\alert{credit := 0;}@)   \* BUG: the change is lost
+        stock := stock - 1;  drinks := drinks + 1;
+      or       \* refund: give back the whole credit
+        await credit > 0;
+        wallet := wallet + credit;  credit := 0;
+      end either;
+    end while;
+\end{lstlisting}
+  \small
+  One branch per \emph{kind} of arrow: \emph{coin} covers the arrows from 0, 1 and 2.
+\end{frame}
+
+\begin{frame}[fragile]{Invariants: follow the money}
+\begin{lstlisting}[style=small]
+\* No coin ever appears or disappears.
+MoneyIsConserved == wallet + credit + cashbox = Money
+
+\* The machine kept exactly the price of what it handed out.
+PaidForEveryDrink == cashbox = Price * drinks
+\end{lstlisting}
+  \specfile{Vending1\_Bug.cfg}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+CONSTANTS  Price = 2   MaxCredit = 3   Money = 5   Stock = 2
+INVARIANT  TypeOK
+INVARIANT  MoneyIsConserved
+INVARIANT  PaidForEveryDrink
+\end{lstlisting}
+  \begin{analogy}[Conservation laws]
+    Accountants love invariants of the form ``the total never changes''.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{TLC: the change disappears}
+\begin{lstlisting}[style=tlc]
+Error: Invariant MoneyIsConserved is violated.
+State 1: <Initial predicate>  wallet=5 credit=0 cashbox=0 stock=2 drinks=0
+State 2: <Loop>               wallet=4 credit=1 cashbox=0 stock=2 drinks=0
+State 3: <Loop>               wallet=3 credit=2 cashbox=0 stock=2 drinks=0
+State 4: <Loop>               wallet=2 credit=3 cashbox=0 stock=2 drinks=0
+State 5: <Loop>               wallet=2 credit=0 cashbox=2 stock=1 drinks=1
+                                                              (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item coin, coin, coin, buy: $2 + 0 + 2 = 4 \neq 5$. One coin vanished.
+    \item In the drawing: the \emph{buy} arrow went $3 \to 0$ instead of $3 \to 1$.
+    \item Fix (\specfile{Vending2\_Fixed.tla}): \code{credit := credit - Price;}\
+          \ $\Rightarrow$ TLC: no error.
+  \end{itemize}
+  \begin{tryit}
+    Why does \texttt{PaidForEveryDrink} \emph{not} catch this bug?
+  \end{tryit}
+\end{frame}
+
+% =====================================================================
+\section{The life cycle of an online order}
+% =====================================================================
+
+\begin{frame}{From the whiteboard}
+  \begin{center}
+  \begin{tikzpicture}[sm,node distance=1.4cm and 2.3cm]
+    \node[state,initial] (cr) {created};
+    \node[state,right=of cr] (pa) {paid};
+    \node[state,right=of pa] (sh) {shipped};
+    \node[state,right=of sh] (de) {delivered};
+    \node[state,below=of cr] (ca) {cancelled};
+    \node[state,below=of sh] (re) {refunded};
+    \path (cr) edge node[lbl] {pay} (pa)
+          (pa) edge node[lbl] {ship} (sh)
+          (sh) edge node[lbl] {deliver} (de)
+          (cr) edge node[lbl] {cancel} (ca)
+          (pa) edge node[lbl,swap] {refund} (re)
+          (de) edge node[lbl] {refund} (re);
+  \end{tikzpicture}
+  \end{center}
+  \small
+  The product owner: ``\emph{Before shipping, a customer can cancel or get a refund.
+  And an unhappy customer can always get a refund after delivery.}''
+  \begin{tryit}
+    Before we model anything: do you see a problem with this drawing?
+  \end{tryit}
+\end{frame}
+
+\begin{frame}[fragile]{The recipe, once more}
+  \specfile{Order1\_Lifecycle.tla}
+\begin{lstlisting}[style=tiny]
+variables status = "created";
+begin
+  Loop:
+    while TRUE do
+      either   await status = "created";  status := "paid";        \* pay
+      or       await status = "created";  status := "cancelled";   \* cancel
+      or       await status = "paid";     status := "shipped";     \* ship
+      or       await status = "shipped";  status := "delivered";   \* deliver
+      or       await status \in {"paid", "delivered"};
+                                          status := "refunded";    \* refund
+      end either;
+    end while;
+\end{lstlisting}
+  \small Two arrows with the same event and target: one branch, guard with \code{\in}.
+  Now run TLC with just \code{INVARIANT TypeOK}\dots
+\end{frame}
+
+\begin{frame}[fragile]{End states look like deadlocks}
+\begin{lstlisting}[style=tlc]
+Error: Deadlock reached.
+State 1: <Initial predicate>  status = "created"
+State 2: <Loop>               status = "cancelled"                    (abridged)
+\end{lstlisting}
+  \small
+  \code{"cancelled"} has no outgoing arrow, so \emph{no} branch can run. TLC cannot know
+  that ``stuck'' is intended here --- for the door, it would be a bug.
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+    \textbf{Option A}: switch the check off
+\begin{lstlisting}[style=cfg]
+CHECK_DEADLOCK FALSE
+\end{lstlisting}
+    \no\ also hides \emph{real} deadlocks.
+    \column{0.52\textwidth}
+    \textbf{Option B}: say which states are final
+\begin{lstlisting}[style=small]
+Final == {"cancelled", "refunded",
+          "completed"}    \* in define
+while status \notin Final do
+\end{lstlisting}
+    \yes\ a non-final state without arrows is still reported.
+  \end{columns}
+  \small\faKey\ In drawings, final states get a \alert{double circle}; in the spec, they go into \code{Final}.
+\end{frame}
+
+\begin{frame}[fragile]{Adding data: where are the money and the goods?}
+  \specfile{Order2\_Goods.tla}
+\begin{lstlisting}[style=tiny]
+variables status = "created", money = "customer", goods = "shop";
+...
+    while status \notin Final do
+      \* arrows: pay, cancel, ship, deliver, complete (= return period over), ...
+      either await status = "created";   status := "paid";      money := "shop";
+      or     await status = "created";   status := "cancelled";
+      or     await status = "paid";      status := "shipped";   goods := "truck";
+      or     await status = "shipped";   status := "delivered"; goods := "customer";
+      or     await status = "delivered"; status := "completed";
+      \* refund: "an unhappy customer gets the money back"
+      or     await status \in {"paid", "delivered"};
+             status := "refunded";  money := "customer";
+      end either;
+\end{lstlisting}
+  \small \code{money}: \code{"customer"} or \code{"shop"};\quad
+  \code{goods}: \code{"shop"}, \code{"truck"} or \code{"customer"}.
+\end{frame}
+
+\begin{frame}[fragile]{A rule the business \emph{really} cares about}
+\begin{lstlisting}
+\* The customer never has both the goods and the money.
+NoFreeGoods == goods = "customer" => money = "shop"
+\end{lstlisting}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+INVARIANT NoFreeGoods
+\end{lstlisting}
+  \begin{itemize}
+    \item The invariant does not mention a single arrow. It talks about \alert{consequences}.
+    \item It is the kind of sentence a shop owner would say --- ask them for such sentences!
+    \item Before you run TLC: do you expect an error? Which path?
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{TLC finds the illegal path}
+\begin{lstlisting}[style=tlc]
+Error: Invariant NoFreeGoods is violated.
+State 1: <Initial predicate> status="created"   money="customer" goods="shop"
+State 2: <Loop>              status="paid"      money="shop"     goods="shop"
+State 3: <Loop>              status="shipped"   money="shop"     goods="truck"
+State 4: <Loop>              status="delivered" money="shop"     goods="customer"
+State 5: <Loop>              status="refunded"  money="customer" goods="customer"
+                                                                    (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item Every single arrow is fine. The \alert{path} is the problem:
+          refund after delivery \emph{without a return}.
+    \item The whiteboard drawing was ``obviously right''. TLC needed 4 steps to show it is not.
+  \end{itemize}
+  \begin{keyidea}
+    Invariants about \emph{data} (money, goods) find illegal \emph{paths}
+    through a drawing that has only legal arrows.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{The fixed life cycle}
+  \begin{center}
+  \begin{tikzpicture}[sm,node distance=1.3cm and 2.0cm]
+    \node[state,initial] (cr) {created};
+    \node[state,right=of cr] (pa) {paid};
+    \node[state,right=of pa] (sh) {shipped};
+    \node[state,right=of sh] (de) {delivered};
+    \node[state,finalstate,below=of cr] (ca) {cancelled};
+    \node[state,finalstate,below=of pa] (re) {refunded};
+    \node[state,below=of de] (rg) {returning};
+    \node[state,below=of sh] (rd) {returned};
+    \node[state,finalstate,right=1.6cm of de] (co) {completed};
+    \path (cr) edge node[lbl] {pay} (pa)
+          (pa) edge node[lbl] {ship} (sh)
+          (sh) edge node[lbl] {deliver} (de)
+          (de) edge node[lbl] {complete} (co)
+          (cr) edge node[lbl,swap] {cancel} (ca)
+          (pa) edge node[lbl] {refund} (re)
+          (de) edge node[lbl] {return} (rg)
+          (rg) edge node[lbl] {receive} (rd)
+          (rd) edge node[lbl] {refund} (re);
+  \end{tikzpicture}
+  \end{center}
+  \small
+  \specfile{Order3\_Returns.tla}\quad
+  Money goes back only \emph{before shipping} or \emph{after the goods are back}.
+  TLC: \texttt{NoFreeGoods} holds. Double circles = final states.
+\end{frame}
+
+\begin{frame}[fragile]{Liveness: every order eventually finishes}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=small]
+(*--fair algorithm order
+...
+EventuallyFinished ==
+  <>(status \in Final)
+\end{lstlisting}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+INVARIANT NoFreeGoods
+PROPERTY EventuallyFinished
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Model checking completed.
+No error has been found.   (abridged)
+\end{lstlisting}
+    \column{0.47\textwidth}
+    Why does it hold?
+    \begin{enumerate}
+      \item \code{fair}: the machine does not just stop in the middle (L6).
+      \item every non-final state has an outgoing arrow;
+      \item the drawing has \alert{no cycle}, so the machine cannot run around forever.
+    \end{enumerate}
+  \end{columns}
+  \begin{pitfall}[Cycles]
+    An arrow \emph{returned $\to$ shipped} (``send a replacement'') creates a cycle (Exercise 4).
+  \end{pitfall}
+\end{frame}
+
+% =====================================================================
+\section{Machines that talk to each other}
+% =====================================================================
+
+\begin{frame}[fragile]{Two machines and two channels}
+  \begin{center}
+  \begin{tikzpicture}[sm,node distance=2.4cm]
+    \node[state,initial] (i) {idle};
+    \node[state,right=of i] (w) {waiting};
+    \node[state,finalstate,right=of w] (d) {done};
+    \path (i) edge node[lbl,name=m1] {send req} (w)
+          (w) edge node[lbl,name=m2] {get ack} (d);
+    \node[left=1.0cm of i,font=\small\bfseries] {client};
+    \node[state,below=1.5cm of w] (l) {listening};
+    \path (l) edge[loop below] node[lbl] {get req / send ack} (l);
+    \node[left=3.4cm of l,font=\small\bfseries] {server};
+    \draw[trans,tlaOrange,dashed] ($(i)!0.5!(w)$) to[bend right=15] node[left,font=\scriptsize]{toServer} (l.north west);
+    \draw[trans,tlaOrange,dashed] (l.north east) to[bend right=15] node[right,font=\scriptsize]{toClient} ($(w)!0.5!(d)$);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item Each machine is a \code{process} (L5); the server's machine has one state.
+    \item A \alert{channel} is a sequence: send = \code{Append}, receive = \code{Head}/\code{Tail}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The handshake in PlusCal}
+  \specfile{ClientServer1\_Reliable.tla}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=tiny]
+EXTENDS Sequences
+(*--algorithm handshake
+variables toServer = <<>>, toClient = <<>>;
+
+fair process client = "client"
+variables cstate = "idle";
+begin
+  Request:
+    toServer := Append(toServer, "req");
+    cstate := "waiting";
+  Receive:
+    await toClient /= <<>>;
+    toClient := Tail(toClient);
+    cstate := "done";
+end process;
+\end{lstlisting}
+    \column{0.47\textwidth}
+\begin{lstlisting}[style=tiny]
+fair process server = "server"
+begin
+  Serve:
+    while TRUE do
+      await toServer /= <<>>;
+      toServer := Tail(toServer);
+      toClient := Append(toClient, "ack");
+    end while;
+end process;
+end algorithm; *)
+\end{lstlisting}
+    \small
+    The client's machine has no cycle and no choices, so it needs no
+    \code{either}: one label per arrow is enough.
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Checking the handshake}
+\begin{lstlisting}[style=small]
+ClientGetsAnswer == <>(cstate = "done")
+\end{lstlisting}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+PROPERTY ClientGetsAnswer
+\* The server waits forever for the next request -- that is intended.
+CHECK_DEADLOCK FALSE
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.   (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item At the end the server waits for a request that never comes. For a server
+          that is normal, so we switch the deadlock check off \emph{on purpose}.
+    \item Because the \emph{liveness} property is checked, a client stuck in
+          \code{"waiting"} would still be reported.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Message loss is just nondeterminism}
+  \specfile{ClientServer2\_Lossy.tla}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=small]
+macro Send(ch, m) begin
+  either
+    ch := Append(ch, m);  \* arrives
+  or
+    skip;                 \* lost
+  end either;
+end macro;
+\end{lstlisting}
+    \column{0.47\textwidth}
+    \small
+    Client: \code{Send(toServer, "req")}\\
+    Server: \code{Send(toClient, "ack")}\\
+    instead of \code{Append}.
+  \end{columns}
+\begin{lstlisting}[style=tlc]
+Error: Temporal properties were violated.       (one possible trace)
+State 1: <Initial predicate>   toServer = << >>  cstate = "idle"
+State 2: <Request>             toServer = << >>  cstate = "waiting"
+State 3: Stuttering                                         (abridged)
+\end{lstlisting}
+  \small The request was lost; the client waits forever. \code{fair} does not help:
+  it says a process \emph{keeps taking steps}, not \emph{which branch} of an \code{either} it takes.
+\end{frame}
+
+\begin{frame}[fragile]{The usual fix: retry after a timeout}
+  \specfile{ClientServer3\_Retry.tla}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=tiny]
+process client = "client"
+variables cstate = "idle", tries = 0;
+begin
+  Request:
+    Send(toServer, "req");
+    tries := tries + 1;
+    cstate := "waiting";
+  Wait:
+    either     \* the answer arrives
+      await toClient /= <<>>;
+      toClient := Tail(toClient);
+      cstate := "done";
+    or         \* timeout: try again
+      await tries < MaxTries;
+      goto Request;
+    end either;
+end process;
+\end{lstlisting}
+    \column{0.47\textwidth}
+\begin{lstlisting}[style=tiny]
+  Serve:   \* in the server
+    while TRUE do
+      await toServer /= <<>>;
+      toServer := Tail(toServer);
+      executed := executed + 1;
+      Send(toClient, "ack");
+    end while;
+\end{lstlisting}
+    \small
+    \begin{itemize}
+      \item Timeout = a \emph{choice}: the client may stop waiting at any moment.
+      \item \code{MaxTries = 2}: finite state space.
+      \item New invariant:\\ \code{AtMostOnce == executed <= 1}
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{TLC: the server did it twice}
+  One trace TLC may show (abridged; the exact order of steps can differ):
+  \begin{center}
+  \begin{tikzpicture}[node distance=4mm]
+    \node[snap] (a) {client: send req\\toServer = <<"req">>};
+    \node[snap, right=of a] (b) {client: timeout\\(the req is only \emph{slow})};
+    \node[snap, right=of b] (c) {client: send req\\toServer = <<"req","req">>};
+    \node[snap, below=of c] (d) {server: executed = 1};
+    \node[badsnap, left=of d] (e) {server: executed = 2};
+    \draw[trans] (a) -- (b); \draw[trans] (b) -- (c); \draw[trans] (c) -- (d); \draw[trans] (d) -- (e);
+  \end{tikzpicture}
+  \end{center}
+  \begin{keyidea}
+    The client cannot tell ``lost'' from ``slow''. Retrying turns
+    \emph{at most once} into \emph{at least once}. (Flight booked twice!)
+  \end{keyidea}
+  \small Fix (\specfile{ClientServer4\_Dedup.tla}): every retry carries the same
+  request id; the server remembers the ids it has \code{processed} and only
+  acknowledges duplicates again. TLC: \code{AtMostOnce} holds.
+\end{frame}
+
+\begin{frame}{What we learned about communicating machines}
+  \begin{itemize}
+    \item Each machine = one \texttt{process}; channels = sequences.
+    \item Failures (loss, timeouts) = extra \texttt{either} branches. No special syntax.
+    \item Every new failure branch is a \alert{new arrow} that can create illegal paths.
+    \item With a network that may lose \emph{every} message, no protocol can promise
+          ``eventually done'': all \texttt{MaxTries} copies may be lost.
+          We need an \emph{assumption} about the network --- more in Lecture 11.
+  \end{itemize}
+  \begin{analogy}
+    Asking a colleague by e-mail: no answer --- did they not get it, or are they
+    still working on it? Sending the e-mail again may get the job done twice.
+  \end{analogy}
+\end{frame}
+
+% =====================================================================
+\section{Refinement: a taster}
+% =====================================================================
+
+\begin{frame}{Two views of the same order}
+  \begin{center}
+  \begin{tikzpicture}[sm,node distance=0.9cm and 1.05cm,
+      every state/.style={draw=tlaBlue,fill=tlaBlue!6,minimum size=10mm,inner sep=1pt,font=\tiny\ttfamily}]
+    % abstract (customer)
+    \begin{scope}[every state/.style={draw=tlaGreen,fill=tlaGreen!8,minimum size=10mm,inner sep=1pt,font=\tiny\ttfamily}]
+      \node[state] (aop) {open};
+      \node[state,right=3.0cm of aop] (apa) {paid};
+      \node[state,right=3.0cm of apa] (ade) {delivered};
+      \node[state] (aca) at ($(aop)!0.5!(apa)+(0,1.2)$) {cancelled};
+      \node[state] (are) at ($(apa)!0.5!(ade)+(0,1.2)$) {refunded};
+      \path (aop) edge (apa) (apa) edge (ade)
+            (aop) edge (aca) (apa) edge (are);
+    \end{scope}
+    \node[left=0.3cm of aop,font=\scriptsize\bfseries,align=right,tlaGreen] {customer\\(abstract)};
+    % detailed (warehouse)
+    \node[state,below=1.1cm of aop] (cr) {created};
+    \node[state,right=of cr] (pa) {paid};
+    \node[state,right=of pa] (pi) {picking};
+    \node[state,right=of pi] (pk) {packed};
+    \node[state,right=of pk] (sh) {shipped};
+    \node[state,right=of sh] (de) {delivered};
+    \node[state,below=0.7cm of cr] (ca) {cancelled};
+    \node[state,below=0.7cm of pi] (re) {refunded};
+    \path (cr) edge (pa) (pa) edge (pi) (pi) edge (pk) (pk) edge (sh) (sh) edge (de)
+          (cr) edge (ca) (pa) edge (re) (pi) edge (re);
+    \node[left=0.3cm of cr,font=\scriptsize\bfseries,align=right,tlaBlue] {warehouse\\(detailed)};
+    \begin{scope}[on background layer]
+      \node[draw=tlaOrange,dashed,rounded corners,fill=tlaOrange!8,fit=(pa)(sh),inner sep=3pt,
+            label={[font=\scriptsize,tlaOrange]above:customer sees ``paid''}] {};
+    \end{scope}
+  \end{tikzpicture}
+  \end{center}
+  \small The warehouse needs more detail (\texttt{picking}, \texttt{packed}); the customer only
+  sees \emph{paid}. The \alert{detailed} machine should still \emph{look like} the
+  \alert{abstract} one from the outside.
+\end{frame}
+
+\begin{frame}{The mapping}
+  \begin{columns}[c]
+    \column{0.36\textwidth}
+    \small
+    \begin{tabular}{ll}
+      \toprule
+      Warehouse & Customer \\
+      \midrule
+      created   & open \\
+      paid      & paid \\
+      picking   & paid \\
+      packed    & paid \\
+      shipped   & paid \\
+      delivered & delivered \\
+      cancelled & cancelled \\
+      refunded  & refunded \\
+      \bottomrule
+    \end{tabular}
+    \column{0.62\textwidth}
+    Map every detailed \emph{step} through the table:
+    \begin{itemize}
+      \small
+      \item \emph{pay}: created$\to$paid \ $\Rightarrow$\ open$\to$paid \hfill \yes\ arrow
+      \item \emph{pack}: picking$\to$packed \ $\Rightarrow$\ paid$\to$paid \hfill \yes\ invisible
+      \item \emph{refund}: picking$\to$refunded \ $\Rightarrow$\ paid$\to$refunded \hfill \yes\ arrow
+    \end{itemize}
+    \begin{keyidea}[Refinement]
+      Every detailed step is either an \alert{arrow} of the abstract machine or
+      \alert{invisible} (the abstract state does not change).
+    \end{keyidea}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Checking it with a ``history'' variable}
+  \specfile{Refine1\_Warehouse.tla}
+  \begin{columns}[T]
+    \column{0.6\textwidth}
+\begin{lstlisting}[style=tiny]
+variables status = "created", absPrev = "open";
+define
+  Abstract(s) ==
+    CASE s = "created"   -> "open"
+      [] s \in {"paid", "picking",
+                "packed", "shipped"} -> "paid"
+      [] s = "delivered" -> "delivered"
+      [] s = "cancelled" -> "cancelled"
+      [] s = "refunded"  -> "refunded"
+  AbsArrows ==
+    { <<"open", "paid">>, <<"open", "cancelled">>,
+      <<"paid", "delivered">>,
+      <<"paid", "refunded">> }
+  ...
+    while status \notin Final do
+      absPrev := Abstract(status);  \* before
+      either ... (the arrows, as usual)
+\end{lstlisting}
+    \column{0.38\textwidth}
+\begin{lstlisting}[style=tiny]
+StepIsAllowed ==
+  \/ absPrev = Abstract(status)
+  \/ <<absPrev, Abstract(status)>>
+        \in AbsArrows
+\end{lstlisting}
+    \small
+    \begin{itemize}
+      \item \code{absPrev}: the abstract state \emph{before} the last step.
+      \item The abstract drawing is just a \alert{set of pairs}.
+      \item TLC: no error.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{A new warehouse rule breaks the customer's view}
+  \specfile{Refine2\_WarehouseBug.tla}\quad
+  ``\emph{If an item is out of stock while picking, cancel the order.}''
+\begin{lstlisting}[style=small]
+      or       await status = "picking";  status := "cancelled";   \* NEW rule
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: Invariant StepIsAllowed is violated.
+State 1: <Initial predicate>  status = "created"    absPrev = "open"
+State 2: <Loop>               status = "paid"       absPrev = "open"
+State 3: <Loop>               status = "picking"    absPrev = "paid"
+State 4: <Loop>               status = "cancelled"  absPrev = "paid"
+                                                            (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item The customer sees \emph{paid $\to$ cancelled}: not an arrow of their machine.
+          \alert{Where is my money?} The rule must go through \emph{refunded}.
+    \item TLA+ can also check refinement directly with \texttt{INSTANCE \dots\ WITH}
+          --- see Appendix~C. The idea is the same.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Recap}
+  \begin{recap}
+    \begin{itemize}
+      \item A state machine = states + start state + labelled arrows + guards.
+      \item Recipe: one state variable, one \texttt{while} loop, one \texttt{either} branch
+            per arrow, \texttt{await} the \emph{From} state, assign the \emph{To} state.
+      \item A wrong arrow is invisible until an \alert{invariant about data}
+            (bolt, money, goods) shows its consequence.
+      \item Final states look like deadlocks: loop \texttt{while status \textbackslash notin Final}.
+      \item Communicating machines = processes + channels (sequences);
+            failures = extra \texttt{either} branches.
+      \item Refinement: every detailed step maps to an abstract arrow or is invisible.
+    \end{itemize}
+  \end{recap}
+\end{frame}
+
+\begin{frame}{Exercises (1/2)}
+  \begin{tryit}[Exercise 1 --- a phone call (easy)]
+    Draw a machine for a phone call: \emph{idle, ringing, talking, ended}, with
+    events \emph{call, accept, reject, hang up}. Translate it with the recipe,
+    following \texttt{Door1.tla}. Which states are final?
+  \end{tryit}
+  \begin{tryit}[Exercise 2 --- the forgotten guard]
+    In \texttt{Door1.tla}, delete the \texttt{await} of the \emph{lock} branch.
+    Run TLC. Then do the same in \texttt{Door3\_Fixed.tla}. Explain the difference.
+  \end{tryit}
+  \begin{tryit}[Exercise 3 --- vending]
+    In \texttt{Vending2\_Fixed.tla}, set \texttt{Money = 4}. Run TLC. What does it
+    report, and is it a bug of the machine or of the model?
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Exercises (2/2)}
+  \begin{tryit}[Exercise 4 --- a cycle]
+    In \texttt{Order3\_Returns.tla}, add an arrow \emph{returned $\to$ shipped}
+    (``send a replacement''). Does \texttt{EventuallyFinished} still hold? Read the trace.
+  \end{tryit}
+  \begin{tryit}[Exercise 5 --- lost acks]
+    In \texttt{ClientServer4\_Dedup.tla}, set \texttt{MaxTries = 3}. Does
+    \texttt{AtMostOnce} still hold? Now remove the check
+    \texttt{id \textbackslash notin processed}. What does TLC report?
+  \end{tryit}
+  \begin{tryit}[Exercise 6 --- refinement (harder)]
+    Fix \texttt{Refine2\_WarehouseBug.tla} so that the out-of-stock rule respects the
+    customer's machine. Then add a detailed state \emph{in customs} between
+    \emph{shipped} and \emph{delivered}. Which row of the mapping table do you need?
+  \end{tryit}
+\end{frame}
+
+\end{document}

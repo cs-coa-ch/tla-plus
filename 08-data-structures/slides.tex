@@ -1,0 +1,1027 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../common/preamble.tex}
+
+\title{Lecture 8: Data Structures}
+\subtitle{TLA+ and PlusCal --- a slow, practical introduction}
+\date{}
+\author{}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{frame}{Where we are / what you already know}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{From earlier lectures}
+    \begin{itemize}
+      \item sequences, records, functions, function sets \texttt{[S -> T]}
+      \item \texttt{CONSTANTS}, \texttt{ASSUME}, model values (lecture 4)
+      \item \texttt{either}, \texttt{await}, \texttt{with} (lectures 2 and 5)
+      \item \texttt{RECURSIVE} operators (lecture 3)
+    \end{itemize}
+    \column{0.45\textwidth}
+    \textbf{From last lecture}
+    \begin{itemize}
+      \item what (spec) vs how (algorithm)
+      \item check an algorithm for \alert{all} inputs:\\
+            \texttt{input \textbackslash in SeqsUpTo(Values, N)}
+      \item pre- and postconditions
+    \end{itemize}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{keyidea}
+    Today the ``inputs'' become \alert{data structures}: all stacks, all queues,
+    all linked lists, all small trees.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{Today's goals}
+  \begin{enumerate}
+    \item See a data structure as \alert{a set of all valid values + operations}.
+    \item Write operations as operators: \texttt{Push}, \texttt{Pop}, \texttt{Enqueue}, \dots
+    \item Write a \alert{validity predicate}: which values are ``real'' lists, trees, \dots?
+    \item \alert{Generate all instances} up to a size and let TLC check
+          laws, beliefs and algorithms on every one of them.
+    \item Put a data structure into a \alert{reusable module}.
+  \end{enumerate}
+  \vspace{0.5em}
+  \small Examples: stack, queue, bounded queue (printer), linked lists with cycle detection,
+  binary search trees.
+\end{frame}
+
+% =====================================================================
+\section{What is a data structure?}
+% =====================================================================
+
+\begin{frame}{A data structure = valid values + operations}
+  \begin{center}
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    Structure & Set of valid values & Operations \\
+    \midrule
+    stack         & all sequences                             & push, top, pop \\
+    queue         & all sequences                             & enqueue, front, dequeue \\
+    bounded queue & sequences of length $\le$ capacity        & enqueue, front, dequeue \\
+    linked list   & pointer structures without ``garbage''    & walk, has a cycle? \\
+    search tree   & trees with the search-tree property       & search, insert \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{analogy}
+    A car park: the valid values are ``between 0 and 200 cars inside'';
+    the operations are ``a car enters'' and ``a car leaves''.
+    ``$-3$ cars'' or ``250 cars'' are not valid values.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}{Why describe it as a \emph{set}?}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Lecture 7}
+    \begin{itemize}
+      \item inputs = \texttt{SeqsUpTo(Values, N)}
+      \item TLC ran the algorithm on \alert{every} input
+    \end{itemize}
+    \column{0.45\textwidth}
+    \textbf{Today}
+    \begin{itemize}
+      \item inputs = \texttt{Stacks}, \texttt{LinkedLists}, \dots
+      \item TLC checks on \alert{every} stack, list, tree
+    \end{itemize}
+  \end{columns}
+  \vspace{1em}
+  \begin{keyidea}
+    If you can write down \alert{the set of all valid values} (up to a size),
+    TLC can try \emph{all} of them. Writing that set is the main skill of this lecture.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{Stack}
+% =====================================================================
+
+\begin{frame}{Stacks in everyday life}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \begin{itemize}
+      \item a pile of plates: you take the one on top
+      \item ``undo'' in an editor: the last change is undone first
+      \item the browser's ``back'' button
+    \end{itemize}
+    \vspace{0.5em}
+    \textbf{LIFO}: last in, first out.
+    \column{0.4\textwidth}
+    \centering
+    \begin{tikzpicture}[plate/.style={draw=tlaBlue,fill=tlaBlue!6,minimum width=2.4cm,minimum height=5mm,font=\ttfamily\footnotesize}]
+      \node[plate] (p1) at (0,0) {1};
+      \node[plate] (p2) at (0,0.55) {2};
+      \node[plate,fill=tlaOrange!15] (p3) at (0,1.1) {3 \quad(top)};
+      \draw[trans] (1.9,1.9) -- node[right,font=\scriptsize]{push} (1.4,1.2);
+      \draw[trans] (-1.4,1.2) -- node[left,font=\scriptsize]{pop} (-1.9,1.9);
+    \end{tikzpicture}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{A stack as a sequence --- top at the front}
+  \specfile{Stack1\_Client.tla}
+\begin{lstlisting}
+\* valid values: all sequences up to length N
+Stacks == SeqsUpTo(Values, N)
+\* operations
+Push(st, x) == <<x>> \o st
+Top(st)     == Head(st)          \* only for non-empty stacks
+Pop(st)     == Tail(st)          \* only for non-empty stacks
+\end{lstlisting}
+  \begin{center}
+  \begin{tabular}{ll}
+    \toprule
+    expression & value \\
+    \midrule
+    \texttt{Push(<{}<2, 1>{}>, 3)} & \texttt{<{}<3, 2, 1>{}>} \\
+    \texttt{Top(<{}<3, 2, 1>{}>)}  & \texttt{3} \\
+    \texttt{Pop(<{}<3, 2, 1>{}>)}  & \texttt{<{}<2, 1>{}>} \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \small \texttt{Top(<{}<>{}>)} has no meaning: a \alert{precondition} of \texttt{Top} and \texttt{Pop} (lecture 7).
+\end{frame}
+
+\begin{frame}[fragile]{A client checks LIFO for all inputs}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=tiny]
+variables
+  input \in SeqsUpTo(Values, N),
+  st = <<>>,
+  output = <<>>,
+  i = 1;
+begin
+  PushAll:
+    while i <= Len(input) do
+      st := Push(st, input[i]);
+      i := i + 1;
+    end while;
+  PopAll:
+    while st # <<>> do
+      output := Append(output, Top(st));
+      st := Pop(st);
+    end while;
+  Check:
+    assert output = Reverse(input);   \* LIFO
+end algorithm; *)
+\end{lstlisting}
+    \column{0.41\textwidth}
+\begin{lstlisting}[style=small]
+Reverse(s) ==
+  [i \in 1..Len(s) |->
+     s[Len(s) - i + 1]]
+
+TypeOK == st \in Stacks
+\end{lstlisting}
+\begin{lstlisting}[style=cfg]
+\* EXPECT: ok
+SPECIFICATION Spec
+INVARIANT TypeOK
+CONSTANTS
+  Values = {1, 2, 3}
+  N = 3
+\end{lstlisting}
+    \small Push 1, 2, 3 --- pop 3, 2, 1.\\
+    TLC: no error, for all 40 inputs.
+  \end{columns}
+\end{frame}
+
+\begin{frame}{The pattern again}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Lecture 7}
+    \begin{itemize}
+      \item (a) \textbf{what}: \texttt{IsMaxOf}
+      \item (b) \textbf{how}: a loop
+      \item (c) all inputs
+    \end{itemize}
+    \column{0.45\textwidth}
+    \textbf{A data structure}
+    \begin{itemize}
+      \item (a) \textbf{what}: LIFO $=$ \texttt{Reverse}
+      \item (b) \textbf{how}: \texttt{Push}/\texttt{Pop} on a sequence
+      \item (c) all inputs, and \texttt{TypeOK}:\\ \texttt{st} is always a valid stack
+    \end{itemize}
+  \end{columns}
+  \vspace{1em}
+  \begin{keyidea}
+    \texttt{TypeOK == st \textbackslash in Stacks} is the ``set of valid values'' used as an
+    \alert{invariant}: the structure never leaves its valid set.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Laws of a data structure --- checked with ASSUME}
+  \specfile{Stack2\_Laws.tla}
+\begin{lstlisting}[style=small]
+\* law 1: what you push is on top
+ASSUME \A st \in Stacks, x \in Values : Top(Push(st, x)) = x
+\* law 2: push then pop gives back the old stack
+ASSUME \A st \in Stacks, x \in Values : Pop(Push(st, x)) = st
+\* law 3 (WRONG on purpose): push x, push y, pop -> y is on top?
+ASSUME \A st \in Stacks, x, y \in Values :
+         Top(Pop(Push(Push(st, x), y))) = y
+\end{lstlisting}
+  \begin{itemize}
+    \item Laws talk only about constants and operators --- no variables.
+    \item \code{ASSUME} (lecture 4) is checked by TLC \alert{before} model checking starts,
+          for \alert{every} stack and value.
+    \item The file still has a tiny algorithm (\code{Nothing: skip;}), so that there is a \code{Spec}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{TLC rejects the wrong law}
+\begin{lstlisting}[style=tlc]
+Error: Assumption line 20, ... of module Stack2_Laws is false.
+                                                        (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item Laws 1 and 2 hold for all stacks.
+    \item Law 3: after \code{Push(Push(st, x), y)} and one \code{Pop}, \code{x} is on top --- not \code{y}.
+    \item It fails whenever \code{x # y}, e.g.\ \code{x = 1}, \code{y = 2}.
+  \end{itemize}
+  \begin{keyidea}
+    Laws are a cheap way to test your \alert{understanding} of the operators,
+    before you use them in an algorithm.
+  \end{keyidea}
+  \small (TLC only says \emph{which} \texttt{ASSUME} is false, not for which values. Exercise 1 fixes it.)
+\end{frame}
+
+% =====================================================================
+\section{Queue}
+% =====================================================================
+
+\begin{frame}[fragile]{Queues in everyday life}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \begin{itemize}
+      \item the checkout line at the supermarket
+      \item jobs waiting for the office printer
+      \item messages waiting to be processed
+    \end{itemize}
+    \textbf{FIFO}: first in, first out.
+    \column{0.45\textwidth}
+    \specfile{Queue1\_Printer.tla}
+\begin{lstlisting}[style=small]
+Queues == SeqsUpTo(Jobs, N)
+\* new jobs go to the back
+Enqueue(q, x) == Append(q, x)
+\* only for non-empty queues
+Front(q)      == Head(q)
+Dequeue(q)    == Tail(q)
+\end{lstlisting}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{center}
+  \begin{tikzpicture}[job/.style={draw=tlaBlue,fill=tlaBlue!6,minimum width=8mm,minimum height=6mm,font=\ttfamily\footnotesize}]
+    \node[job,fill=tlaOrange!15] (a) at (0,0) {"a"};
+    \node[job] (b) at (0.9,0) {"b"};
+    \node[job] (c) at (1.8,0) {"c"};
+    \node[font=\scriptsize,left=6mm of a] (out) {printer};
+    \node[font=\scriptsize,right=6mm of c] (in) {new jobs};
+    \draw[trans] (a) -- (out); \draw[trans] (in) -- (c);
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+\begin{frame}[fragile]{The printer client: same shape, other check}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=tiny]
+variables
+  jobs \in SeqsUpTo(Jobs, N),
+  q = <<>>,
+  printed = <<>>,
+  i = 1;
+begin
+  SubmitAll:
+    while i <= Len(jobs) do
+      q := Enqueue(q, jobs[i]);
+      i := i + 1;
+    end while;
+  PrintAll:
+    while q # <<>> do
+      printed := Append(printed, Front(q));
+      q := Dequeue(q);
+    end while;
+  Check:
+    assert printed = jobs;        \* FIFO
+end algorithm; *)
+\end{lstlisting}
+    \column{0.41\textwidth}
+\begin{lstlisting}[style=cfg]
+\* EXPECT: ok
+SPECIFICATION Spec
+INVARIANT TypeOK
+CONSTANTS
+  Jobs = {"a", "b", "c"}
+  N = 3
+\end{lstlisting}
+    \begin{itemize}
+      \item stack: \code{output = Reverse(input)}
+      \item queue: \code{printed = jobs}
+    \end{itemize}
+    \small The algorithm is the same; only the operators and the expected order differ.
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Bounded queue}
+% =====================================================================
+
+\begin{frame}[fragile]{Real queues have a capacity}
+  \begin{itemize}
+    \item A printer has memory for, say, 2 waiting jobs. A buffer has a fixed size.
+    \item The set of valid values gets \alert{smaller}:
+  \end{itemize}
+  \specfile{Queue2\_Bounded.tla}
+\begin{lstlisting}
+CONSTANTS Jobs, Capacity, N   \* N = jobs submitted in total
+ASSUME Capacity >= 1
+
+\* valid values: sequences not longer than the capacity
+BoundedQueues == SeqsUpTo(Jobs, Capacity)
+
+\* q is always a valid bounded queue
+TypeOK == q \in BoundedQueues
+\end{lstlisting}
+  \small Same operators as before. The capacity is not part of \texttt{Enqueue}: it is the
+  \alert{caller's job} to check for room (a precondition again).
+\end{frame}
+
+\begin{frame}[fragile]{Submitting and printing in any order}
+  \begin{columns}[T]
+    \column{0.58\textwidth}
+\begin{lstlisting}[style=tiny]
+variables q = <<>>, sent = <<>>, printed = <<>>;
+begin
+  Run:
+    while Len(printed) < N do
+      either
+        \* a user submits a job (if there is room)
+        await Len(sent) < N /\ Len(q) < Capacity;
+        with j \in Jobs do
+          q := Enqueue(q, j);
+          sent := Append(sent, j);
+        end with;
+      or
+        \* the printer prints the front job
+        await q # <<>>;
+        printed := Append(printed, Front(q));
+        q := Dequeue(q);
+      end either;
+    end while;
+\end{lstlisting}
+    \column{0.38\textwidth}
+    \begin{itemize}
+      \item \code{either}: TLC tries \alert{both} branches in every state
+      \item \code{await}: a branch is only possible if its condition holds
+      \item \code{with j \in Jobs}: any job may be submitted
+      \item \code{sent}, \code{printed}: history of all submitted / printed jobs
+    \end{itemize}
+    \small No more ``submit all, then print all'': every interleaving is checked.
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{FIFO as an invariant}
+\begin{lstlisting}
+FIFO == printed \o q = sent
+\end{lstlisting}
+  ``What was printed, followed by what is still waiting, is exactly what was submitted.''
+  \vspace{0.3em}
+  \begin{center}
+  \begin{tikzpicture}[node distance=3mm]
+    \node[snap] (s0) {sent = <{}<>{}>\\q = <{}<>{}>\\printed = <{}<>{}>};
+    \node[snap, right=of s0] (s1) {sent = <{}<"a">{}>\\q = <{}<"a">{}>\\printed = <{}<>{}>};
+    \node[snap, right=of s1] (s2) {sent = <{}<"a","b">{}>\\q = <{}<"a","b">{}>\\printed = <{}<>{}>};
+    \node[snap, right=of s2] (s3) {sent = <{}<"a","b">{}>\\q = <{}<"b">{}>\\printed = <{}<"a">{}>};
+    \draw[trans] (s0)--(s1); \draw[trans] (s1)--(s2); \draw[trans] (s2)--(s3);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item Holds in \alert{every} state, not only at the end.
+    \item If the printer ever skipped a job or printed one twice, \code{FIFO} would break.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Checking the bounded queue}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=cfg]
+\* EXPECT: ok
+SPECIFICATION Spec
+INVARIANT TypeOK
+INVARIANT FIFO
+CONSTANTS
+  Jobs = {"a", "b"}
+  Capacity = 2
+  N = 3
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+No error has been found.  (abridged)
+\end{lstlisting}
+    \column{0.5\textwidth}
+    \textbf{Why no deadlock?}
+    \begin{itemize}
+      \item If \code{q} is non-empty, the printer can print.
+      \item If \code{q} is empty, then (by \code{FIFO}) everything sent was printed;
+            since \code{Len(printed) < N}, a user can still submit,
+            and there is room.
+      \item When \code{N} jobs are printed, the loop ends: \code{pc = "Done"}.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Forgetting the capacity check}
+  \specfile{Queue3\_Overflow.tla}
+\begin{lstlisting}[style=small]
+        await Len(sent) < N;            \* BUG: no capacity check
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: Invariant TypeOK is violated.
+State 1: <Initial predicate>  q = <<>>               sent = <<>>
+State 2: <Run>                q = <<"a">>            sent = <<"a">>
+State 3: <Run>                q = <<"a", "a">>       sent = <<"a", "a">>
+State 4: <Run>                q = <<"a", "a", "a">>  sent = <<"a", "a", "a">>
+                                                             (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item Three submits in a row, the printer never gets a turn: 3 jobs, room for 2.
+    \item TLC may show other job names (e.g.\ \code{"b"}) --- the shape is the same.
+    \item \code{FIFO} still holds. Only the \alert{validity} of the queue is broken.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{Linked lists and cycles}
+% =====================================================================
+
+\begin{frame}{A linked list: nodes and \texttt{next} pointers}
+  \begin{center}
+  \begin{tikzpicture}[nd/.style={draw=tlaBlue,fill=tlaBlue!6,circle,minimum size=8mm,font=\ttfamily\footnotesize},
+                      node distance=1.2cm]
+    \node[font=\scriptsize] (h) {head};
+    \node[nd, right=7mm of h] (a) {n1};
+    \node[nd, right=of a] (b) {n2};
+    \node[nd, right=of b] (c) {n3};
+    \node[font=\ttfamily\footnotesize, right=of c] (n) {NULL};
+    \draw[trans] (h) -- (a); \draw[trans] (a) -- (b); \draw[trans] (b) -- (c); \draw[trans] (c) -- (n);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item Every node has one pointer \texttt{next}: to another node or to \texttt{NULL} (``nothing'').
+    \item In TLA+: \texttt{next} is a \alert{function} from nodes to nodes-or-\texttt{NULL}:
+          \texttt{next \textbackslash in [Nodes -> Nodes \textbackslash union \{NULL\}]}
+    \item plus a \texttt{head}: where the list starts (\texttt{NULL} = the empty list).
+  \end{itemize}
+  \begin{analogy}
+    A scavenger hunt: each note tells you where the next note is hidden.
+    What if a note sends you back to an earlier place?
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{Nodes and NULL are model values}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}
+CONSTANTS Nodes, NULL
+\end{lstlisting}
+\begin{lstlisting}[style=cfg]
+CONSTANTS
+  Nodes = {n1, n2, n3}
+  NULL = NULL
+\end{lstlisting}
+    \column{0.45\textwidth}
+    \begin{itemize}
+      \item model values (lecture 4): names that are only equal to themselves
+      \item \code{NULL = NULL} in the \code{.cfg}: ``\code{NULL} is a model value called \code{NULL}''
+      \item a model value is \alert{different from every other value}, so \code{NULL} is never a node
+    \end{itemize}
+  \end{columns}
+  \begin{keyidea}
+    We do not care what a node ``is'' (an address, an object, \dots). We only need
+    a few distinct names. Model values are perfect for that.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{All pointer structures, as a set}
+  \specfile{LinkedList1\_AllLists.tla}
+\begin{lstlisting}
+PointerStructures ==
+  {[head |-> h, next |-> f] : h \in Nodes \union {NULL},
+                              f \in [Nodes -> Nodes \union {NULL}]}
+\end{lstlisting}
+  \begin{itemize}
+    \item a record with two fields: \code{head} and the function \code{next}
+    \item \code|[Nodes -> Nodes \union {NULL}]|: every way to set all \code{next} pointers
+    \item with 3 nodes: $4$ choices for \code{head} $\times$ $4^3 = 64$ functions $= 256$ structures
+  \end{itemize}
+  Example element (TLC writes functions over model values with \code{:>} and \code{@@}):
+\begin{lstlisting}[style=small]
+[head |-> n1, next |-> (n1 :> n2 @@ n2 :> n3 @@ n3 :> NULL)]
+\end{lstlisting}
+  \small That is exactly the picture on the previous slides: \texttt{n1 $\to$ n2 $\to$ n3 $\to$ NULL}.
+\end{frame}
+
+\begin{frame}[fragile]{Walking a list}
+\begin{lstlisting}[style=small]
+\* the node we reach after following "next" k times from the head
+RECURSIVE Step(_, _)
+Step(l, k) ==
+  IF k = 0 THEN l.head
+  ELSE LET prev == Step(l, k - 1)
+       IN  IF prev = NULL THEN NULL ELSE l.next[prev]
+\end{lstlisting}
+  For \texttt{n1 $\to$ n2 $\to$ n3 $\to$ NULL}:
+  \begin{center}
+  \begin{tabular}{ccccc}
+    \toprule
+    \texttt{k} & 0 & 1 & 2 & 3 \\
+    \midrule
+    \texttt{Step(l, k)} & \texttt{n1} & \texttt{n2} & \texttt{n3} & \texttt{NULL} \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item Once we fall off the end (\code{NULL}), we stay there.
+    \item \code{RECURSIVE} (lecture 3): \code{Step} is defined in terms of itself.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The validity predicate: no garbage}
+\begin{lstlisting}[style=small]
+\* the nodes that belong to the list
+InList(l) == {Step(l, k) : k \in 0..Cardinality(Nodes)} \ {NULL}
+
+\* validity predicate: nodes that are not in the list point to NULL
+IsLinkedList(l) == \A x \in Nodes \ InList(l) : l.next[x] = NULL
+
+LinkedLists == {l \in PointerStructures : IsLinkedList(l)}
+\end{lstlisting}
+  \begin{itemize}
+    \item Nodes that are not reachable from \code{head} are ``free memory''.
+          We require them to point to \code{NULL}, so each list is counted only once.
+    \item With 3 nodes: 256 pointer structures, but only \alert{49} linked lists.
+  \end{itemize}
+  \begin{keyidea}
+    The pattern: \textbf{all candidates} (easy to write) $+$ \textbf{a validity predicate}
+    (filter) $=$ the set of valid values.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{Three shapes of linked lists}
+  \begin{center}
+  \begin{tikzpicture}[nd/.style={draw=tlaBlue,fill=tlaBlue!6,circle,minimum size=7mm,font=\ttfamily\scriptsize},
+                      node distance=7mm]
+    % line
+    \node[font=\small\bfseries] at (1.6,1.0) {line};
+    \node[nd] (a1) at (0,0) {n1}; \node[nd, right=of a1] (a2) {n2}; \node[nd, right=of a2] (a3) {n3};
+    \node[font=\ttfamily\scriptsize, below=5mm of a3] (an) {NULL};
+    \draw[trans] (a1)--(a2); \draw[trans] (a2)--(a3); \draw[trans] (a3)--(an);
+    % ring
+    \node[font=\small\bfseries] at (6.4,1.0) {ring};
+    \node[nd] (b1) at (5,0) {n1}; \node[nd, right=of b1] (b2) {n2}; \node[nd, right=of b2] (b3) {n3};
+    \draw[trans] (b1)--(b2); \draw[trans] (b2)--(b3); \draw[trans] (b3) to[bend left=40] (b1);
+    % rho
+    \node[font=\small\bfseries] at (11.2,1.0) {``rho'' ($\rho$)};
+    \node[nd] (c1) at (9.8,0) {n1}; \node[nd, right=of c1] (c2) {n2}; \node[nd, right=of c2] (c3) {n3};
+    \draw[trans] (c1)--(c2); \draw[trans] (c2) to[bend left=30] (c3); \draw[trans] (c3) to[bend left=30] (c2);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item \textbf{line}: ends in \texttt{NULL} --- no cycle.
+    \item \textbf{ring}: the last node points back to the head --- a cycle.
+    \item \textbf{rho}: a ``tail'', then a cycle that does \alert{not} contain the head.
+  \end{itemize}
+  \small A cycle in a list is usually a bug: a loop ``walk to the end'' never stops.
+\end{frame}
+
+\begin{frame}[fragile]{(a) What: does the list have a cycle?}
+\begin{lstlisting}
+\* walking from the head, we visit some node twice
+HasCycle(l) ==
+  \E i, j \in 0..Cardinality(Nodes) :
+     i < j /\ Step(l, i) # NULL /\ Step(l, i) = Step(l, j)
+\end{lstlisting}
+  \begin{itemize}
+    \item ``Visit the same node twice'' is the obvious meaning of ``cycle''.
+    \item Why is \code{0..Cardinality(Nodes)} enough? With 3 nodes, 4 positions
+          \code{Step(l, 0..3)}: if none is \code{NULL}, two of them must be the same node.
+    \item Slow and needs to know all nodes --- fine for a spec.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{TLC as an example generator}
+  A belief: ``\emph{if a list has a cycle, the walk comes back to the head}''.
+\begin{lstlisting}[style=small]
+variables list \in LinkedLists;
+begin
+  Look:
+    skip;
+end algorithm; *)
+...
+HeadOnCycle ==
+  HasCycle(list) => \E k \in 1..Cardinality(Nodes) : Step(list, k) = list.head
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: Invariant HeadOnCycle is violated by the initial state:
+/\ list = [head |-> n1, next |-> (n1 :> n2 @@ n2 :> n2 @@ n3 :> NULL)]
+/\ pc = "Look"                                              (abridged)
+\end{lstlisting}
+  \small A \alert{rho}: \texttt{n1 $\to$ n2 $\to$ n2 $\to \dots$} (TLC may show another rho).
+  The belief only holds for rings.
+\end{frame}
+
+\begin{frame}[fragile]{(b) How, first try: walk with a step limit}
+  \specfile{LinkedList2\_StepLimit.tla}\quad ``If I can walk \code{MaxSteps} steps, there must be a cycle.''
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=tiny]
+variables
+  list \in LinkedLists,
+  node = list.head,
+  steps = 0;
+begin
+  Walk:
+    while node # NULL /\ steps < MaxSteps do
+      node := list.next[node];
+      steps := steps + 1;
+    end while;
+  Check:
+    assert (node # NULL) = HasCycle(list);
+end algorithm; *)
+\end{lstlisting}
+    \column{0.46\textwidth}
+\begin{lstlisting}[style=cfg]
+\* EXPECT: assert
+CONSTANTS Nodes = {n1, n2, n3}
+  NULL = NULL  MaxSteps = 2
+\end{lstlisting}
+\begin{lstlisting}[style=tlc,basicstyle=\ttfamily\scriptsize\color{white}]
+State 1: <Initial predicate>
+  list = n1 -> n2 -> n3 -> NULL
+  node = n1  steps = 0
+State 2: <Walk>  node = n2  steps = 1
+State 3: <Walk>  node = n3  steps = 2
+State 4: <Walk>  pc = "Check"
+Assertion failed          (abridged)
+\end{lstlisting}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{What went wrong with the step limit?}
+  \begin{itemize}
+    \item A plain line of 3 nodes needs 3 steps to reach \texttt{NULL}.
+          After 2 steps we gave up and said ``cycle!'' --- a \alert{false alarm}.
+    \item TLC may show the three nodes in another order; the shape is the same.
+    \item With \texttt{MaxSteps $\ge$ 3} it works for 3 nodes (exercise).
+  \end{itemize}
+  \begin{pitfall}[The real problem]
+    The algorithm only works if it knows \alert{how many nodes there are}.
+    Real code usually does not. And every ``small test list'' with 1 or 2 nodes passes.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}{(b) How, second try: the tortoise and the hare}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    Robert Floyd's idea:
+    \begin{itemize}
+      \item the \textbf{tortoise} moves 1 node per step
+      \item the \textbf{hare} moves 2 nodes per step
+      \item if the hare reaches \texttt{NULL}: no cycle
+      \item if the hare ever \alert{lands on} the tortoise: cycle
+    \end{itemize}
+    No step limit, no counting, no extra memory.
+    \column{0.4\textwidth}
+    \begin{analogy}
+      Two runners on a track. On a straight road, the fast one simply finishes.
+      On a circular track, the fast one eventually laps the slow one.
+    \end{analogy}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Floyd's algorithm in PlusCal}
+  \specfile{LinkedList3\_Floyd.tla}
+  \begin{columns}[T]
+    \column{0.62\textwidth}
+\begin{lstlisting}[style=tiny]
+variables list \in LinkedLists, tortoise = list.head,
+          hare = list.head, done = FALSE, cycle = FALSE;
+begin
+  Run:
+    while ~done do
+      if hare = NULL \/ list.next[hare] = NULL then
+        done := TRUE;
+      else
+        tortoise := list.next[tortoise];
+        hare := list.next[list.next[hare]];
+        if tortoise = hare then
+          cycle := TRUE;
+          done := TRUE;
+        end if;
+      end if;
+    end while;
+  Check: assert cycle = HasCycle(list);
+\end{lstlisting}
+    \column{0.34\textwidth}
+    \begin{itemize}
+      \item \code{list.next[hare]} is only read when \code{hare # NULL}
+            (\code{\/} is evaluated left to right)
+      \item the tortoise is never \code{NULL}: it is behind the hare
+    \end{itemize}
+\begin{lstlisting}[style=tlc]
+No error has been found.
+              (abridged)
+\end{lstlisting}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{What did we just check?}
+  \begin{itemize}
+    \item \textbf{(a) What}: \texttt{HasCycle} --- ``some node is visited twice''. Obvious, slow.
+    \item \textbf{(b) How}: Floyd --- clever, fast, not obvious at all.
+    \item \textbf{(c) All inputs}: all 49 linked lists over 3 nodes: lines, rings, rhos, the empty list,
+          lists that use only some of the nodes.
+  \end{itemize}
+  \begin{keyidea}
+    Same pattern as lecture 7. The new part is \alert{(c)}: the inputs are not numbers or
+    sequences but a data structure --- so we first had to write down the set of all valid lists.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{Binary search trees}
+% =====================================================================
+
+\begin{frame}{Binary search trees}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \begin{itemize}
+      \item each node has a \texttt{key}, a \texttt{left} and a \texttt{right} subtree
+      \item \textbf{BST property}: everything in the left subtree is \alert{smaller},
+            everything in the right subtree is \alert{larger}
+      \item searching: go left or right, like looking up a word in a dictionary
+    \end{itemize}
+    \column{0.45\textwidth}
+    \centering
+    \begin{tikzpicture}[nd/.style={draw=tlaBlue,fill=tlaBlue!6,circle,minimum size=7mm,font=\ttfamily\footnotesize},
+                        level distance=11mm, sibling distance=18mm, edge from parent/.style={draw,thick,tlaGray}]
+      \node[nd] {5}
+        child {node[nd] {3} child {node[nd] {1}} child {node[nd] {4}}}
+        child {node[nd] {8} child[missing] child {node[nd] {9}}};
+    \end{tikzpicture}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{All small trees, as a set}
+  \specfile{BST1\_LocalCheck.tla}
+\begin{lstlisting}[style=small]
+CONSTANTS Keys, NULL, Depth
+
+\* all binary trees of height <= d: either empty (NULL) or a node
+RECURSIVE Trees(_)
+Trees(d) ==
+  IF d = 0 THEN {NULL}
+  ELSE {NULL} \union
+       {[key |-> k, left |-> l, right |-> r] : k \in Keys,
+                                                l \in Trees(d - 1),
+                                                r \in Trees(d - 1)}
+\end{lstlisting}
+  \begin{itemize}
+    \item a tree is \code{NULL} or a record whose \code{left}/\code{right} are trees again
+    \item with \code|Keys = {1, 2, 3}|: \code{Trees(1)} has 4 trees, \code{Trees(2)} has 49,
+          \code{Trees(3)} has 7\,204 --- grows fast!
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The validity predicate: the BST property}
+\begin{lstlisting}[style=small]
+\* all keys stored in tree t
+RECURSIVE KeysOf(_)
+KeysOf(t) ==
+  IF t = NULL THEN {}
+  ELSE {t.key} \union KeysOf(t.left) \union KeysOf(t.right)
+
+RECURSIVE IsBST(_)
+IsBST(t) ==
+  \/ t = NULL
+  \/ /\ \A k \in KeysOf(t.left)  : k < t.key   \* everything left is smaller
+     /\ \A k \in KeysOf(t.right) : k > t.key   \* everything right is larger
+     /\ IsBST(t.left)
+     /\ IsBST(t.right)
+\end{lstlisting}
+  \small Of the 7\,204 trees of height $\le 3$ over keys 1--3, only \alert{15} are BSTs.
+\end{frame}
+
+\begin{frame}[fragile]{A tempting shortcut --- is it the same?}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=tiny]
+\* only compare a node with its children
+RECURSIVE IsBSTLocal(_)
+IsBSTLocal(t) ==
+  \/ t = NULL
+  \/ /\ t.left  = NULL \/ t.left.key  < t.key
+     /\ t.right = NULL \/ t.right.key > t.key
+     /\ IsBSTLocal(t.left)
+     /\ IsBSTLocal(t.right)
+
+variables tree \in Trees(Depth);
+...
+ShortcutIsEnough ==
+  IsBSTLocal(tree) => IsBST(tree)
+\end{lstlisting}
+\begin{lstlisting}[style=cfg]
+\* EXPECT: safety
+CONSTANTS Keys = {1, 2, 3}
+  NULL = NULL  Depth = 3
+\end{lstlisting}
+    \column{0.4\textwidth}
+    TLC: \code{ShortcutIsEnough} is violated by an initial state, e.g.
+    \begin{center}
+    \begin{tikzpicture}[nd/.style={draw=tlaBlue,fill=tlaBlue!6,circle,minimum size=7mm,font=\ttfamily\footnotesize},
+                        level distance=10mm, sibling distance=14mm, edge from parent/.style={draw,thick,tlaGray}]
+      \node[nd] {2}
+        child {node[nd] {1} child[missing] child {node[nd,draw=tlaRed,fill=tlaRed!8] {3}}}
+        child[missing];
+    \end{tikzpicture}
+    \end{center}
+    \small Every node is fine compared to its children,
+    but \texttt{3} sits \alert{left} of \texttt{2}. Needs height 3 to show up.
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Searching a BST --- checked on all BSTs}
+  \specfile{BST2\_Search.tla}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=tiny]
+variables
+  tree \in {t \in Trees(Depth) : IsBST(t)},
+  target \in Keys, node = tree, found = FALSE;
+begin
+  Search:
+    while node # NULL /\ ~found do
+      if target = node.key then
+        found := TRUE;
+      elsif target < node.key then
+        node := node.left;
+      else
+        node := node.right;
+      end if;
+    end while;
+  Check:
+    assert found = (target \in KeysOf(tree));
+\end{lstlisting}
+    \column{0.41\textwidth}
+    \begin{itemize}
+      \item \textbf{what}: \code{target \in KeysOf(tree)}
+      \item \textbf{how}: walk down, left or right
+      \item \textbf{precondition}: \code{IsBST}, used as a filter
+    \end{itemize}
+\begin{lstlisting}[style=tlc]
+No error has been found.
+              (abridged)
+\end{lstlisting}
+    \small 15 BSTs $\times$ 3 targets = 45 inputs.
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{A reusable module}
+% =====================================================================
+
+\begin{frame}{We copied the linked-list definitions three times}
+  \begin{itemize}
+    \item \texttt{LinkedList1\_AllLists.tla}, \texttt{LinkedList2\_StepLimit.tla},
+          \texttt{LinkedList3\_Floyd.tla} all start with the same 20 lines.
+    \item A bug fix in \texttt{IsLinkedList} would have to be made three times.
+    \item Lecture 4: put shared definitions into \alert{their own module}.
+  \end{itemize}
+  \vspace{0.5em}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{\texttt{EXTENDS M}}
+    \begin{itemize}
+      \item copy everything from \texttt{M}
+      \item \texttt{M}'s constants become ours, same names
+    \end{itemize}
+    \column{0.48\textwidth}
+    \textbf{\texttt{INSTANCE M WITH C <- e}}
+    \begin{itemize}
+      \item like \texttt{EXTENDS}, but we say what each of \texttt{M}'s constants is
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The module \texttt{LinkedLists.tla}}
+  \specfile{LinkedLists.tla}\quad (abridged)
+\begin{lstlisting}[style=tiny]
+---- MODULE LinkedLists ----
+LOCAL INSTANCE Integers     \* LOCAL: only for use inside this module,
+LOCAL INSTANCE FiniteSets   \* not passed on to whoever imports us
+
+CONSTANT NULL
+
+PointerStructures(N) == ... f \in [N -> N \union {NULL}] ...
+NodesOf(l)  == DOMAIN l.next
+Step(l, k)  == ...                                  \* as before
+InList(l)   == {Step(l, k) : k \in 0..Cardinality(NodesOf(l))} \ {NULL}
+LinkedLists(N) == {l \in PointerStructures(N) : IsLinkedList(l)}
+HasCycle(l) == ...                                  \* uses NodesOf(l)
+====
+\end{lstlisting}
+  \small Changes: the nodes are a \alert{parameter} \texttt{N} of \texttt{LinkedLists(N)};
+  the other operators use \texttt{DOMAIN l.next}. Only \texttt{NULL} stays a constant.
+\end{frame}
+
+\begin{frame}[fragile]{Using the module}
+  \specfile{LinkedList4\_Module.tla}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=small]
+---- MODULE LinkedList4_Module ----
+EXTENDS Integers, TLC
+
+CONSTANTS Nodes, NULL
+
+INSTANCE LinkedLists WITH NULL <- NULL
+
+(*--algorithm floyd
+variables
+  list \in LinkedLists(Nodes),
+  ...           \* Floyd, unchanged
+  Check:
+    assert cycle = HasCycle(list);
+\end{lstlisting}
+    \column{0.41\textwidth}
+\begin{lstlisting}[style=cfg]
+\* EXPECT: ok
+SPECIFICATION Spec
+CONSTANTS
+  Nodes = {n1, n2, n3}
+  NULL = NULL
+\end{lstlisting}
+    \begin{itemize}
+      \item \code{LinkedLists.tla} lies in the same folder and has no \code{.cfg}: it is a library, not a model
+      \item same result as before: no error
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Recap}
+  \begin{recap}
+    \begin{itemize}
+      \item A data structure = a \textbf{set of all valid values} + \textbf{operations} (operators).
+      \item Stack, queue: sequences with \texttt{Push}/\texttt{Pop}, \texttt{Enqueue}/\texttt{Dequeue};
+            LIFO/FIFO checked by a small client.
+      \item \texttt{TypeOK == q \textbackslash in BoundedQueues}: the structure stays valid.
+      \item All candidates $+$ \textbf{validity predicate} $=$ all valid values
+            (\texttt{LinkedLists}, BSTs).
+      \item Laws via \texttt{ASSUME}; beliefs via invariants; algorithms via the lecture-7 pattern.
+      \item Reuse: own module with \texttt{CONSTANT NULL}, \texttt{INSTANCE \dots\ WITH NULL <- NULL}.
+    \end{itemize}
+  \end{recap}
+\end{frame}
+
+\begin{frame}{Exercises (1/2)}
+  \begin{tryit}[Exercise 1 --- fix the law]
+    Fix law 3 in \texttt{Stack2\_Laws.tla} so that TLC accepts it. Then add a law for
+    \texttt{Pop(Push(Push(st, x), y))} and check it.
+  \end{tryit}
+  \begin{tryit}[Exercise 2 --- a stack is not a queue]
+    In \texttt{Queue1\_Printer.tla} let \texttt{Enqueue(q, x) == <{}<x>{}> \textbackslash o q}.
+    What does TLC report? What is the shortest list of jobs that shows the problem?
+  \end{tryit}
+  \begin{tryit}[Exercise 3 --- capacity]
+    In \texttt{Queue2\_Bounded.tla} try \texttt{Capacity = 1} and then \texttt{Capacity = 0}.
+    What does TLC say in each case, and why?
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Exercises (2/2)}
+  \begin{tryit}[Exercise 4 --- how many steps?]
+    In \texttt{LinkedList2\_StepLimit.tla} find the smallest \texttt{MaxSteps} that passes
+    for 3 nodes. Then use 4 nodes. Is there a formula?
+  \end{tryit}
+  \begin{tryit}[Exercise 5 --- search without the precondition]
+    In \texttt{BST2\_Search.tla} let \texttt{tree} range over all of \texttt{Trees(Depth)}.
+    Explain the counterexample TLC finds.
+  \end{tryit}
+  \begin{tryit}[Exercise 6 --- extend the module (harder)]
+    Add an operator \texttt{IsRing(l)} to \texttt{LinkedLists.tla}: the walk comes back to the head.
+    In a new spec, check for all lists that the belief \texttt{HeadOnCycle} from
+    \texttt{LinkedList1\_AllLists.tla} holds exactly when the list has no cycle or is a ring.
+  \end{tryit}
+\end{frame}
+
+\end{document}

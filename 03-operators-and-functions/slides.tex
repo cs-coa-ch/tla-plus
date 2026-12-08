@@ -1,0 +1,1101 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../common/preamble.tex}
+
+\title{Lecture 3: Operators and Functions}
+\subtitle{TLA+ and PlusCal --- a slow, practical introduction}
+\date{}
+\author{}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{frame}[fragile]{Where we are: what you already know}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{From lectures 0--2}
+    \begin{itemize}
+      \item a spec = variables + an algorithm in PlusCal
+      \item values: numbers, strings, \code{TRUE}/\code{FALSE}
+      \item sets \code!{1, 2}!, ranges \code{1..5}
+      \item sequences \code{<<1, 2>>}, records \code{[a |-> 1]}
+      \item \code{if}, \code{while}, \code{assert}, labels
+      \item many inputs: \code{x \in S}, \code{either}, \code{with}
+      \item an invariant in the \texttt{.cfg} file
+    \end{itemize}
+    \column{0.47\textwidth}
+    \textbf{What was missing}
+    \begin{itemize}
+      \item ``all e-mails are unique'', ``the list is sorted'',
+            ``no two meetings overlap'' --- how?
+      \item How do we say \emph{what the right answer is},
+            so that TLC can compare an algorithm with it?
+    \end{itemize}
+    \begin{keyidea}
+      Today: the \alert{expression language} of TLA+ --- one rung at a time.
+    \end{keyidea}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Today's goals: a ladder}
+  \begin{center}
+  \begin{tikzpicture}[x=1.9cm,y=0.62cm,
+      rung/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners=2pt,font=\small,
+        minimum width=3.6cm,minimum height=5mm,anchor=south west}]
+    \node[rung] at (0,0) {1. operators = named expressions};
+    \node[rung] at (0.5,1) {2. \texttt{IF}, \texttt{CASE}, \texttt{LET}};
+    \node[rung] at (1,2) {3. logic and quantifiers \texttt{\textbackslash A}, \texttt{\textbackslash E}};
+    \node[rung] at (1.5,3) {4. sets, map, filter, \texttt{CHOOSE}};
+    \node[rung] at (2,4) {5. functions and \texttt{[S -> T]}};
+    \node[rung] at (2.5,5) {6. sequences, \texttt{RECURSIVE}};
+    \node[rung,draw=tlaGreen,fill=tlaGreen!10] at (3,6) {7. knapsack: greedy vs.\ the truth};
+  \end{tikzpicture}
+  \end{center}
+  \small Every rung: a \alert{tiny example} with its value, then a \alert{practical use}
+  (unique e-mails, meeting rooms, grades, sorted lists, prime numbers, \dots).
+\end{frame}
+
+% =====================================================================
+\section{Operators: named expressions}
+% =====================================================================
+
+\begin{frame}[fragile]{An operator is a named expression}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{TLA+}
+\begin{lstlisting}
+Double(x)  == 2 * x
+Area(w, h) == w * h
+IsEven(n)  == n % 2 = 0
+Workdays   == 1..5
+\end{lstlisting}
+    \column{0.48\textwidth}
+    \textbf{Python (roughly)}
+\begin{lstlisting}[language=Python]
+def double(x):  return 2 * x
+def area(w, h): return w * h
+def is_even(n): return n % 2 == 0
+WORKDAYS = {1, 2, 3, 4, 5}
+\end{lstlisting}
+  \end{columns}
+  \begin{itemize}
+    \item \code{==} means ``\emph{is defined as}''. (\code{=} compares, \code{:=} assigns in PlusCal.)
+    \item An operator only \alert{computes a value}: no side effects, no loops, no state.
+    \item No arguments? Then it is simply a name for a value (\code{Workdays}).
+    \item \code{%} is the remainder, \code{\div} is integer division (both from \code{Integers}).
+  \end{itemize}
+  \begin{analogy}
+    An operator is like a cell formula in a spreadsheet: \texttt{=2*A1}. It never \emph{changes} anything.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{The ``assert playground'': evaluating expressions}
+  \specfile{Operators1\_Basics.tla}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=small]
+---- MODULE Operators1_Basics ----
+EXTENDS Integers, TLC
+
+Double(x)  == 2 * x
+Square(x)  == x * x
+Area(w, h) == w * h
+IsEven(n)  == n % 2 = 0
+Half(n)    == n \div 2   \* rounds down
+Workdays   == 1..5
+\* operators can use operators:
+SquareArea(side) == Area(side, side)
+\end{lstlisting}
+    \column{0.47\textwidth}
+\begin{lstlisting}[style=small]
+(*--algorithm playground
+begin
+  Check:
+    assert Double(21) = 42;
+    assert Square(7) = 49;
+    assert Half(7) = 3;
+    assert IsEven(7) = FALSE;
+    assert SquareArea(5) = 25;
+end algorithm; *)
+\* BEGIN TRANSLATION
+\* END TRANSLATION
+====
+\end{lstlisting}
+    \small A playground: an algorithm with one step that only checks things.
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{What TLC says --- and the rules of the game}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    All asserts hold:
+\begin{lstlisting}[style=tlc]
+Model checking completed.
+No error has been found.      (abridged)
+\end{lstlisting}
+    Change one line to \code{assert Half(7) = 4;}
+\begin{lstlisting}[style=tlc]
+Error: The first argument of Assert
+evaluated to FALSE ...  (abridged)
+\end{lstlisting}
+    \column{0.47\textwidth}
+    \begin{keyidea}[The playground pattern]
+      One label, many \texttt{assert}s. This is our ``REPL'' for today:
+      every tiny example on these slides is checked this way.
+    \end{keyidea}
+    \textbf{Rules}
+    \begin{itemize}\small
+      \item Define before use (top to bottom).
+      \item Operators outside the algorithm \alert{cannot} see variables.
+      \item Convention: \code{CamelCase} names.
+      \item Only integers: there are no decimals in TLA+.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Operators that look at variables: the \texttt{define} block}
+  \specfile{Parking1\_Define.tla}\quad A parking garage with room for 3 cars.
+  \begin{columns}[T]
+    \column{0.6\textwidth}
+\begin{lstlisting}[style=tiny]
+(*--algorithm parking
+variables cars = 0;
+define
+  Capacity      == 3
+  Free          == Capacity - cars
+  NeverOverfull == Free >= 0
+end define;
+begin
+  Loop:
+    while TRUE do
+      either   \* arrive
+        if Free > 0 then cars := cars + 1; end if;
+      or       \* leave
+        if cars > 0 then cars := cars - 1; end if;
+      end either;
+    end while;
+end algorithm; *)
+\end{lstlisting}
+    \column{0.37\textwidth}
+    \begin{itemize}\small
+      \item \code{define} comes after \code{variables}, before \code{begin}.
+      \item Its operators may use the variables:
+            in the code (\code{Free > 0}) or as an invariant:
+    \end{itemize}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+INVARIANT NeverOverfull
+\end{lstlisting}
+    \small TLC: no error. The reachable states: \code{cars} = 0, 1, 2, 3.
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{An off-by-one bug, found by the invariant}
+  \specfile{Parking2\_Bug.tla}\quad We write \code{Free >= 0} instead of \code{Free > 0}:
+\begin{lstlisting}[style=small]
+        if Free >= 0 then cars := cars + 1; end if;   \* BUG
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: Invariant NeverOverfull is violated.
+State 1: <Initial predicate>   cars = 0
+State 2: <Loop>                cars = 1
+State 3: <Loop>                cars = 2
+State 4: <Loop>                cars = 3
+State 5: <Loop>                cars = 4               (abridged)
+\end{lstlisting}
+  \begin{keyidea}
+    Give conditions a \alert{name}. \code{NeverOverfull} reads like the requirement,
+    \code{Free >= 0} is how we compute it. If we change the computation, the name stays.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{IF, CASE and LET}
+% =====================================================================
+
+\begin{frame}[fragile]{\texttt{IF / THEN / ELSE} is an expression}
+  \specfile{Operators2\_IfCaseLet.tla}
+\begin{lstlisting}
+Max2(a, b) == IF a >= b THEN a ELSE b        \* Max2(3, 8) = 8
+Abs(x)     == IF x < 0 THEN -x ELSE x        \* Abs(-5)    = 5
+\end{lstlisting}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{PlusCal \code{if} (statement)}
+    \begin{itemize}\small
+      \item \emph{does} something: \code{x := 1}
+      \item \code{else} is optional
+      \item lowercase, ends with \code{end if;}
+    \end{itemize}
+    \column{0.48\textwidth}
+    \textbf{TLA+ \code{IF} (expression)}
+    \begin{itemize}\small
+      \item \emph{is} a value
+      \item \code{ELSE} is \alert{mandatory} (what else would the value be?)
+      \item uppercase, no \code{END}
+    \end{itemize}
+  \end{columns}
+  \begin{analogy}[Python]
+    \texttt{a if a >= b else b} --- Python's conditional \emph{expression}, not the \texttt{if} statement.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{CASE}: many branches}
+\begin{lstlisting}
+GradeText(g) ==                      Postage(zone) ==
+  CASE g < 4  -> "fail"                CASE zone = "CH" -> 2
+    [] g = 4  -> "pass"                  [] zone = "EU" -> 5
+    [] g = 5  -> "good"                  [] OTHER       -> 9
+    [] g = 6  -> "excellent"
+\end{lstlisting}
+  \small
+  \code{GradeText(6) = "excellent"},\quad \code{Postage("EU") = 5},\quad \code{Postage("JP") = 9}
+  \normalsize
+  \begin{itemize}
+    \item Read \code{[]} as ``or else this case'', \code{->} as ``then''.
+    \item \code{OTHER} catches everything that is left (like \code{default:} in \texttt{switch}).
+  \end{itemize}
+  \begin{pitfall}
+    No case matches (e.g.\ \texttt{GradeText(7)}, no \texttt{OTHER})? TLC stops with an \alert{error}.
+    Two cases match? TLA+ may pick \emph{either} one --- keep the cases non-overlapping.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{LET / IN}: local names inside an expression}
+\begin{lstlisting}
+ShippingCost(kg, express) ==
+  LET base  == IF kg <= 2 THEN 7 ELSE 12
+      extra == IF express THEN 10 ELSE 0
+  IN  base + extra
+\end{lstlisting}
+  \begin{center}
+  \begin{tabular}{lll}
+    \toprule
+    Call & \texttt{base}, \texttt{extra} & Value \\
+    \midrule
+    \texttt{ShippingCost(1, FALSE)} & 7, 0 & 7 \\
+    \texttt{ShippingCost(5, TRUE)}  & 12, 10 & 22 \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item \code{LET} defines operators that exist only inside the \code{IN} part.
+    \item Like local variables in a function --- but they are \alert{never changed}.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{Logic and quantifiers}
+% =====================================================================
+
+\begin{frame}[fragile]{The five logic operators}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \small
+    \begin{tabular}{lll}
+      \toprule
+      TLA+ & Python & read as \\
+      \midrule
+      \texttt{a /\textbackslash\ b} & \texttt{a and b} & and \\
+      \texttt{a \textbackslash/ b} & \texttt{a or b} & or \\
+      \texttt{\textasciitilde a} & \texttt{not a} & not \\
+      \texttt{a => b} & \texttt{(not a) or b} & implies \\
+      \texttt{a <=> b} & \texttt{a == b} & if and only if \\
+      \bottomrule
+    \end{tabular}
+    \column{0.47\textwidth}
+    \specfile{Logic1.tla}
+\begin{lstlisting}[style=small]
+\* Office door: admins always,
+\* others with badge on weekdays
+CanEnter(admin, badge, weekend) ==
+  admin \/ (badge /\ ~weekend)
+\end{lstlisting}
+  \end{columns}
+  \vspace{0.3em}
+  Long conditions are written as \alert{bullet lists} --- indentation matters:
+\begin{lstlisting}[style=small]
+CanEnter2(admin, badge, weekend) ==
+  \/ admin                     \* EITHER an admin
+  \/ /\ badge                  \* OR: has a badge
+     /\ ~weekend               \*     AND it is not the weekend
+\end{lstlisting}
+  \small \code{CanEnter(FALSE, TRUE, TRUE) = FALSE}. Both versions mean the same.
+\end{frame}
+
+\begin{frame}[fragile]{Implication \texttt{=>}: ``if \dots\ then \dots''}
+  Business rule: ``\emph{If an order is paid, it has an invoice.}''
+\begin{lstlisting}
+InvoiceRule(paid, hasInvoice) == paid => hasInvoice
+\end{lstlisting}
+  \begin{columns}[T]
+    \column{0.42\textwidth}
+    \small
+    \begin{tabular}{ccc}
+      \toprule
+      \texttt{paid} & \texttt{hasInvoice} & rule holds? \\
+      \midrule
+      TRUE  & TRUE  & \yes \\
+      TRUE  & FALSE & \no \\
+      FALSE & TRUE  & \yes \\
+      FALSE & FALSE & \yes \\
+      \bottomrule
+    \end{tabular}
+    \column{0.55\textwidth}
+    \begin{itemize}\small
+      \item The rule is only \alert{broken} by a paid order without invoice.
+      \item An unpaid order cannot break it --- whether it has an invoice or not.
+      \item This is called \emph{vacuous truth} (more in Appendix A).
+    \end{itemize}
+  \end{columns}
+  \begin{keyidea}
+    \code{A => B} is the everyday way to write \emph{conditional} requirements:
+    ``\emph{if the lift moves, the doors are closed}'' = \code{moving => doorsClosed}.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Practical: do two meetings overlap? (first attempt)}
+  A meeting from 9:00 to 11:00 is the record \code{[from |-> 9, until |-> 11]}.
+\begin{lstlisting}
+\* "m2 starts while m1 is running"
+Overlap(m1, m2) == m1.from <= m2.from /\ m2.from < m1.until
+\end{lstlisting}
+  \begin{center}
+  \begin{tikzpicture}[x=0.9cm,y=0.5cm]
+    \foreach \h in {9,...,12} { \node[font=\scriptsize,tlaGray] at (\h-9,0) {\h:00}; }
+    \fill[tlaBlue!40] (0,1) rectangle (2,1.6); \node[font=\scriptsize,right] at (3,1.3) {m1 9--11};
+    \fill[tlaOrange!50] (1,2) rectangle (3,2.6); \node[font=\scriptsize,right] at (3,2.3) {m2 10--12};
+    \node[font=\small] at (1.5,3.4) {\texttt{Overlap(m1, m2) = TRUE}};
+    \foreach \h in {9,...,12} { \node[font=\scriptsize,tlaGray] at (\h-1,0) {\h:00}; }
+    \fill[tlaBlue!40] (8,1) rectangle (9,1.6); \node[font=\scriptsize,right] at (11,1.3) {m1 9--10};
+    \fill[tlaOrange!50] (9,2) rectangle (10,2.6); \node[font=\scriptsize,right] at (11,2.3) {m2 10--11};
+    \node[font=\small] at (9.5,3.4) {\texttt{Overlap(m1, m2) = FALSE}};
+  \end{tikzpicture}
+  \end{center}
+  Both asserts in \specfile{Logic1.tla} pass. ``Back-to-back'' meetings correctly do \emph{not} overlap.
+  \begin{tryit}
+    Do you trust this formula? Find a pair of meetings where it is wrong. (TLC will, later today.)
+  \end{tryit}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{\textbackslash A}: ``for all'' $\approx$ Python's \texttt{all(\dots)}}
+  \specfile{Quantifiers1.tla}
+\begin{lstlisting}
+AllPositive(S) == \A x \in S : x > 0
+\end{lstlisting}
+\begin{lstlisting}[language=Python]
+def all_positive(S): return all(x > 0 for x in S)
+\end{lstlisting}
+  \begin{center}
+  \begin{tabular}{ll}
+    \toprule
+    Expression & Value \\
+    \midrule
+    \texttt{AllPositive(\{1, 2, 3\})} & \texttt{TRUE} \\
+    \texttt{AllPositive(\{1, -2\})} & \texttt{FALSE} \quad (\texttt{-2} is a counterexample) \\
+    \texttt{AllPositive(\{\})} & \texttt{TRUE} \quad (nothing to check!) \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  Read: ``\emph{for all $x$ in $S$: $x > 0$}''. The part after \code{:} is checked for every element.
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{\textbackslash E}: ``there exists'' $\approx$ Python's \texttt{any(\dots)}}
+\begin{lstlisting}
+HasNegative(S) == \E x \in S : x < 0     \* any(x < 0 for x in S)
+\end{lstlisting}
+  \small
+  \code!HasNegative({1, -2}) = TRUE!,\qquad \code!HasNegative({}) = FALSE! (nothing found)
+  \normalsize
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Negation rules}
+\begin{lstlisting}[style=small]
+~(\A x \in S : P)  <=>  \E x \in S : ~P
+~(\E x \in S : P)  <=>  \A x \in S : ~P
+\end{lstlisting}
+    \small ``Not all tests passed'' = ``some test failed''.
+    \column{0.47\textwidth}
+    \textbf{Several variables}
+\begin{lstlisting}[style=small]
+\A x, y \in S : ...
+\E x \in S, y \in T : ...
+\end{lstlisting}
+    \small = two nested loops.
+  \end{columns}
+  \begin{pitfall}
+    The body of \texttt{\textbackslash A} / \texttt{\textbackslash E} extends \alert{as far right as possible}.
+    Put parentheses around a quantifier inside a larger expression.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{Practical: is it sorted? is it prime?}
+\begin{lstlisting}
+\* every element is <= the next one
+IsSorted(s) == \A i \in 1..(Len(s) - 1) : s[i] <= s[i + 1]
+
+\* n > 1 and no number between 2 and n-1 divides n
+IsPrime(n) == n > 1 /\ \A d \in 2..(n - 1) : n % d # 0
+\end{lstlisting}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \small
+    \code{IsSorted(<<1, 2, 2, 5>>) = TRUE}\\
+    \code{IsSorted(<<3, 1, 2>>) = FALSE}\\
+    \code{IsSorted(<<>>) = TRUE}\quad(\code{1..-1} is empty)
+    \column{0.48\textwidth}
+    \small
+    \code{IsPrime(13) = TRUE}\\
+    \code{IsPrime(15) = FALSE}\quad(\code{d = 3})\\
+    \code{IsPrime(2) = TRUE}\quad(\code{2..1} is empty)
+  \end{columns}
+  \vspace{0.5em}
+  \begin{itemize}\small
+    \item \code{#} means ``not equal'' (you may also write \code{/=}).
+    \item Notice how often the \alert{empty set} gives the right answer ``for free''.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Practical: all e-mail addresses are unique}
+\begin{lstlisting}[style=small]
+Users == << [name |-> "Ann", email |-> "ann@shop.ch"],
+            [name |-> "Ben", email |-> "ben@shop.ch"],
+            [name |-> "Bea", email |-> "ben@shop.ch"] >>
+
+UniqueEmails(us) ==
+  \A i, j \in 1..Len(us) : i # j => us[i].email # us[j].email
+\end{lstlisting}
+  \begin{itemize}
+    \item ``For all \alert{positions} $i, j$: \emph{if} they are different positions,
+          \emph{then} the e-mails differ.''
+    \item \code{UniqueEmails(Users) = FALSE} --- positions 2 and 3 clash.
+    \item Without \code{i # j =>} it would always be \code{FALSE}: every user has the same e-mail as \emph{themselves}.
+  \end{itemize}
+  \begin{analogy}[Python]
+    \texttt{all(us[i].email != us[j].email for i in R for j in R if i != j)}
+  \end{analogy}
+\end{frame}
+
+% =====================================================================
+\section{Sets and CHOOSE}
+% =====================================================================
+
+\begin{frame}[fragile]{Set operations}
+  \specfile{Sets1.tla}\quad Two teams; who is in which?
+\begin{lstlisting}[style=small]
+Backend  == {"ann", "ben", "cem"}
+Frontend == {"cem", "dia"}
+\end{lstlisting}
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    TLA+ & Value & Python \\
+    \midrule
+    \texttt{Backend \textbackslash union Frontend} & \texttt{\{"ann","ben","cem","dia"\}} & \texttt{a | b} \\
+    \texttt{Backend \textbackslash intersect Frontend} & \texttt{\{"cem"\}} & \texttt{a \& b} \\
+    \texttt{Backend \textbackslash\ Frontend} & \texttt{\{"ann","ben"\}} & \texttt{a - b} \\
+    \texttt{\{"ann"\} \textbackslash subseteq Backend} & \texttt{TRUE} & \texttt{a <= b} \\
+    \texttt{"dia" \textbackslash notin Backend} & \texttt{TRUE} & \texttt{x not in a} \\
+    \texttt{Cardinality(Backend)} & \texttt{3} & \texttt{len(a)} \\
+    \bottomrule
+  \end{tabular}
+  \normalsize
+  \begin{itemize}\small
+    \item Short forms: \code{\cup} for \code{\union}, \code{\cap} for \code{\intersect}.
+    \item \code{Cardinality} needs \code{EXTENDS FiniteSets}.
+    \item Sets have no order and no duplicates: \code!{1, 2, 2} = {1, 2}!.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Sets of sets: \texttt{SUBSET} and \texttt{UNION}}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{\code{SUBSET S}}: all subsets of \code{S}
+\begin{lstlisting}[style=small]
+SUBSET {"a", "b"}
+  = {{}, {"a"}, {"b"}, {"a", "b"}}
+\end{lstlisting}
+    \small
+    \code{Cardinality(SUBSET Backend) = 8}\\
+    ($2^3$: each person is in or out)
+    \column{0.47\textwidth}
+    \textbf{\code{UNION S}}: flatten a set of sets
+\begin{lstlisting}[style=small]
+UNION {{1, 2}, {2, 3}}
+  = {1, 2, 3}
+\end{lstlisting}
+    \small Python: \texttt{set().union(*S)}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{keyidea}
+    \code{SUBSET Items} = \alert{every possible choice} of items. ``Which items should I pack?''
+    has \code{SUBSET Items} as its set of candidate answers. We use this in the knapsack problem.
+  \end{keyidea}
+  \small Careful: \code{SUBSET S} grows fast --- 10 elements give 1\,024 subsets, 20 give over a million.
+\end{frame}
+
+\begin{frame}[fragile]{Map and filter $\approx$ set comprehensions}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Map}: apply something to each element
+\begin{lstlisting}[style=small]
+{x * x : x \in 1..4}
+  = {1, 4, 9, 16}
+{x % 2 : x \in 1..10}
+  = {0, 1}
+\end{lstlisting}
+    \small Python: \texttt{\{x*x for x in S\}}
+    \column{0.47\textwidth}
+    \textbf{Filter}: keep the elements with a property
+\begin{lstlisting}[style=small]
+{x \in 1..10 : x % 3 = 0}
+  = {3, 6, 9}
+\end{lstlisting}
+    \small Python: \texttt{\{x for x in S if x\%3==0\}}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{pitfall}[Spot the difference]
+    \texttt{\{x \textbackslash in S : P(x)\}} --- \alert{filter}: ``\texttt{\textbackslash in}'' on the \emph{left} of the colon.\\
+    \texttt{\{f(x) : x \textbackslash in S\}} --- \alert{map}: ``\texttt{\textbackslash in}'' on the \emph{right} of the colon.\\
+    There is no combined form: filter first, then map the result (next slide).
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{Practical: primes, passing students, unique e-mails again}
+\begin{lstlisting}[style=small]
+{n \in 1..30 : IsPrime(n)}  = {2, 3, 5, 7, 11, 13, 17, 19, 23, 29}
+
+Students == { [name |-> "Ann", grade |-> 5], [name |-> "Ben", grade |-> 3],
+              [name |-> "Cem", grade |-> 6] }
+{s.name : s \in {t \in Students : t.grade >= 4}}  = {"Ann", "Cem"}
+
+\* unique e-mails, version 2: as many distinct e-mails as users?
+UniqueEmails2(us) == Cardinality({us[i].email : i \in 1..Len(us)}) = Len(us)
+
+\* meeting rooms: the hours a meeting uses, and overlap via intersection
+Hours(m)               == m.from .. (m.until - 1)     \* 9--12 uses {9, 10, 11}
+OverlapByHours(m1, m2) == Hours(m1) \intersect Hours(m2) # {}
+\end{lstlisting}
+  \small All checked in \specfile{Sets1.tla}. \code{OverlapByHours} is slower, but \alert{obviously correct}
+  --- remember it, we will use it to test our clever \code{Overlap}.
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{CHOOSE}: ``the element with this property''}
+  \specfile{Choose1.tla}
+\begin{lstlisting}[style=small]
+(CHOOSE x \in 1..10 : x * x = 49) = 7
+Max(S)   == CHOOSE x \in S : \A y \in S : y <= x          \* Max({3,1,4}) = 4
+Cheapest == CHOOSE o \in Offers : \A p \in Offers : o.price <= p.price
+\end{lstlisting}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \begin{itemize}\small
+      \item Read: ``\emph{the $x$ in $S$ such that \dots}''
+      \item Python: \texttt{next(x for x in S if P(x))}
+      \item Great for \emph{defining} things: ``the maximum is the element
+            that is $\geq$ all others''.
+    \end{itemize}
+    \column{0.48\textwidth}
+    \begin{pitfall}[Three surprises]
+      \small
+      Several matches? You get \emph{one} of them --- always the same one: \texttt{CHOOSE} is \alert{not random}.
+      (For ``any item'' use PlusCal \texttt{with}.)\\[0.3em]
+      No match, e.g.\ \texttt{Max(\{\})}? TLC stops with an error.
+    \end{pitfall}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Functions}
+% =====================================================================
+
+\begin{frame}[fragile]{Functions $\approx$ dictionaries with a fixed set of keys}
+  \specfile{Functions1.tla}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=small]
+Squares == [n \in 1..5 |-> n * n]
+
+Squares[3]     = 9
+DOMAIN Squares = 1..5
+\end{lstlisting}
+    \column{0.52\textwidth}
+\begin{lstlisting}[language=Python,style=small]
+squares = {n: n*n for n in range(1,6)}
+
+squares[3]     == 9
+squares.keys() == {1, 2, 3, 4, 5}
+\end{lstlisting}
+  \end{columns}
+  \begin{itemize}
+    \item \code{[x \in S |-> e]}: for every key \code{x} in \code{S}, the value is \code{e}.
+    \item \code{f[x]}: look up a value (square brackets, not round!).
+    \item \code{DOMAIN f}: the set of keys. It is \alert{fixed}: no adding or deleting keys.
+  \end{itemize}
+  \begin{keyidea}
+    Operator \code{Sq(n) == n * n}: a recipe, not a value. Function \code{[n \in 1..5 |-> n * n]}: a \alert{value} --- you
+    can store it in a variable, put it in a set, compare it.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Records are functions --- practical: grade statistics}
+\begin{lstlisting}[style=small]
+Grades == [ann |-> 5, ben |-> 3, cem |-> 6, dia |-> 6]   \* keys are strings
+
+Students    == DOMAIN Grades                       \* {"ann", "ben", "cem", "dia"}
+Passed      == {s \in Students : Grades[s] >= 4}   \* {"ann", "cem", "dia"}
+TopStudents == {s \in Students :                   \* {"cem", "dia"}
+                  \A t \in Students : Grades[t] <= Grades[s]}
+AllGrades   == {Grades[s] : s \in Students}        \* {3, 5, 6}
+\end{lstlisting}
+  \begin{itemize}
+    \item A record \code{[ann |-> 5, ...]} is a function whose keys are strings.
+    \item \code{Grades.ben} and \code{Grades["ben"]} are the same: \code{3}.
+    \item \code{AllGrades} has only 3 elements: the two 6s become one (it is a \emph{set}).
+  \end{itemize}
+  \small Using \code{CHOOSE} instead of the filter for \code{TopStudents} would give \code{"cem"} \emph{or} \code{"dia"} --- not both.
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{[S -> T]}: the set of \emph{all} possible dictionaries}
+  \specfile{FunctionSets1.tla}\quad Every way two students can pass or fail:
+\begin{lstlisting}[style=small]
+[{"ann", "ben"} -> {"pass", "fail"}]
+\end{lstlisting}
+  \begin{center}
+  \begin{tikzpicture}[node distance=3mm]
+    \node[snap] (a) {ann $\mapsto$ "pass"\\ben $\mapsto$ "pass"};
+    \node[snap, right=of a] (b) {ann $\mapsto$ "pass"\\ben $\mapsto$ "fail"};
+    \node[snap, right=of b] (c) {ann $\mapsto$ "fail"\\ben $\mapsto$ "pass"};
+    \node[snap, right=of c] (d) {ann $\mapsto$ "fail"\\ben $\mapsto$ "fail"};
+  \end{tikzpicture}
+  \end{center}
+  \small
+  \begin{tabular}{ll}
+    \toprule
+    Expression & Value \\
+    \midrule
+    \texttt{Cardinality([\{"ann","ben"\} -> \{"pass","fail"\}])} & \texttt{4} \quad ($2^2$) \\
+    \texttt{Cardinality([1..3 -> 1..3])} & \texttt{27} \quad ($3^3$) \\
+    \texttt{<<1, 3, 2>> \textbackslash in [1..3 -> 1..3]} & \texttt{TRUE} \\
+    \bottomrule
+  \end{tabular}
+  \normalsize
+  \begin{analogy}[Python]
+    \texttt{itertools.product(T, repeat=len(S))}, each tuple turned into a dict with keys \texttt{S}.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{The key trick: all test inputs at once}
+  In a PlusCal \code{variables} line, \code{x \in S} means: \alert{one initial state per element}.
+  With \code{[S -> T]} that is \emph{every possible input}:
+\begin{lstlisting}[style=small]
+variables grades \in [{"ann", "ben", "cem"} -> 1..6];    \* 216 grade tables
+\end{lstlisting}
+  Records have their own version, \code{[field : set, ...]}:
+\begin{lstlisting}[style=small]
+\* every meeting between 8:00 and 12:00 (full hours) -- 10 meetings
+AllMeetings == {m \in [from : 8..12, until : 8..12] : m.from < m.until}
+\end{lstlisting}
+  \begin{keyidea}
+    Unit tests check the inputs \emph{you thought of}. \code{x \in [S -> T]} checks
+    \alert{all} inputs up to a size. Keep the sets small: the count is $|T|^{|S|}$.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Testing \texttt{Overlap} for every pair of meetings}
+  \specfile{Meetings1\_Naive.tla}
+\begin{lstlisting}[style=tiny]
+Overlap(m1, m2)        == m1.from <= m2.from /\ m2.from < m1.until   \* clever
+OverlapByHours(m1, m2) == Hours(m1) \intersect Hours(m2) # {}       \* obvious
+(*--algorithm meetings
+variables a \in AllMeetings, b \in AllMeetings;      \* 10 x 10 = 100 initial states
+begin
+  Check: assert Overlap(a, b) <=> OverlapByHours(a, b);
+end algorithm; *)
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: The first argument of Assert evaluated to FALSE ...
+State 1: <Initial predicate>
+/\ a = [from |-> 10, until |-> 11]
+/\ b = [from |-> 9, until |-> 11]          (one possible pair, abridged)
+\end{lstlisting}
+  \small \code{b} starts \emph{before} \code{a}: our formula forgot this case. \specfile{Meetings2\_Fixed.tla} (no error):\\
+  \code{Overlap(m1, m2) == m1.from < m2.until /\ m2.from < m1.until} --- each starts before the other ends.
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{EXCEPT}: a copy with some keys changed}
+  \specfile{Except1.tla}
+\begin{lstlisting}[style=small]
+Stock == [apple |-> 2, bread |-> 1, milk |-> 0]
+
+[Stock EXCEPT !["apple"] = 5]     \* [apple |-> 5, bread |-> 1, milk |-> 0]
+[Stock EXCEPT !["apple"] = @ - 1] \* apple is now 1  -- @ is the old value
+[Stock EXCEPT !.bread = @ + 10]   \* bread is now 11 -- record syntax
+[Stock EXCEPT !["apple"] = 0, !["milk"] = 3]   \* two keys at once
+\end{lstlisting}
+  \begin{itemize}
+    \item Read \code{!} as ``the function itself'', so \code{!["apple"]} is ``its apple entry''.
+    \item \code{Stock} itself never changes (\code{Stock.apple} is still \code{2}): values are immutable.
+  \end{itemize}
+  \begin{analogy}[Python]
+    \texttt{\{**stock, "apple": stock["apple"] - 1\}} --- a \emph{new} dict, the old one untouched.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{PlusCal writes the \texttt{EXCEPT} for you}
+  \specfile{Inventory1.tla}
+  \begin{columns}[T]
+    \column{0.6\textwidth}
+\begin{lstlisting}[style=tiny]
+variables stock = [apple |-> 2, bread |-> 1];
+define
+  Items         == DOMAIN stock
+  SomethingLeft == \E i \in Items : stock[i] > 0
+  NeverNegative == \A i \in Items : stock[i] >= 0
+end define;
+begin
+  Sell:
+    while SomethingLeft do
+      with item \in Items do
+        if stock[item] > 0 then
+          stock[item] := stock[item] - 1;
+        end if;
+      end with;
+    end while;
+\end{lstlisting}
+    \column{0.37\textwidth}
+    \small
+    The assignment becomes
+\begin{lstlisting}[style=tiny]
+stock' =
+  [stock EXCEPT
+     ![item] = stock[item] - 1]
+\end{lstlisting}
+    \code{INVARIANT NeverNegative}: no error.
+    With the bug \code{>= 0} (\specfile{Inventory2\_Bug.tla}):
+\begin{lstlisting}[style=tlc,basicstyle=\ttfamily\scriptsize\color{white}]
+NeverNegative is violated.
+1: [apple |-> 2, bread |-> 1]
+2: [apple |-> 2, bread |-> 0]
+3: [apple |-> 2, bread |-> -1]
+\end{lstlisting}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Sequences are functions}
+% =====================================================================
+
+\begin{frame}[fragile]{A sequence is a function with domain \texttt{1..n}}
+  \specfile{Sequences1.tla}
+\begin{lstlisting}[style=small]
+DOMAIN <<"a", "b", "c">>               = 1..3
+<<10, 20, 30>>                         = [i \in 1..3 |-> 10 * i]
+[<<"a", "b", "c">> EXCEPT ![2] = "x"]  = <<"a", "x", "c">>
+\end{lstlisting}
+  So everything about functions works for sequences too:
+\begin{lstlisting}[style=small]
+Range(s)   == {s[i] : i \in DOMAIN s}                \* Range(<<3,1,3>>) = {1,3}
+Reverse(s) == [i \in 1..Len(s) |-> s[Len(s) - i + 1]] \* <<1,2,3>> -> <<3,2,1>>
+Doubled(s) == [i \in DOMAIN s |-> 2 * s[i]]           \* <<1,2,3>> -> <<2,4,6>>
+\end{lstlisting}
+  \begin{keyidea}
+    \code{[1..3 -> S]} is the set of \alert{all sequences of length 3} with values in \code{S}.
+    All sequences of length 1 to 3: \code!UNION {[1..n -> S] : n \in 1..3}!
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Practical: check ``max of a sequence'' for all small inputs}
+  \specfile{MaxSeq1\_AllInputs.tla}\quad The algorithm from lecture 2, against a \emph{definition}:
+\begin{lstlisting}[style=tiny]
+Range(s)  == {s[i] : i \in DOMAIN s}
+Max(S)    == CHOOSE x \in S : \A y \in S : y <= x
+AllInputs == UNION {[1..n -> 1..3] : n \in 1..3}          \* 3 + 9 + 27 = 39 inputs
+
+(*--algorithm max
+variables input \in AllInputs, i = 1, best = 0;
+begin
+  Loop:
+    while i <= Len(input) do
+      if input[i] > best then best := input[i]; end if;
+      i := i + 1;
+    end while;
+  Check:
+    assert best = Max(Range(input));      \* "how" agrees with "what"?
+end algorithm; *)
+\end{lstlisting}
+  \small TLC: no error, for all 39 inputs. \emph{But are our inputs representative?}
+\end{frame}
+
+\begin{frame}[fragile]{Widen the inputs: negative numbers}
+  \specfile{MaxSeq2\_Negative.tla}\quad One change: values in \code{-2..1} instead of \code{1..3}.
+\begin{lstlisting}[style=small]
+AllInputs == UNION {[1..n -> -2..1] : n \in 1..3}
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: The first argument of Assert evaluated to FALSE ...
+State 1: <Initial predicate>   input = <<-1>>  best = 0  i = 1   ...
+State 3: <Loop>                pc = "Check"    best = 0
+                                      (one possible input, abridged)
+\end{lstlisting}
+  \code{best = 0} at the start: if all numbers are negative, \code{0} is never beaten.
+  \begin{keyidea}
+    The \alert{definition} (\code{Max}) is short and obviously right. The \alert{algorithm} is
+    where bugs hide. TLC compares them for every input we allow.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{RECURSIVE operators}
+% =====================================================================
+
+\begin{frame}[fragile]{\texttt{RECURSIVE}: operators that call themselves}
+  \specfile{Recursive1.tla}
+\begin{lstlisting}
+RECURSIVE Fact(_)
+Fact(n) == IF n = 0 THEN 1 ELSE n * Fact(n - 1)   \* Fact(5) = 120
+
+\* Sum(<<1, 2, 3, 4>>) = 10
+RECURSIVE Sum(_)
+Sum(s) == IF s = <<>> THEN 0 ELSE Head(s) + Sum(Tail(s))
+\end{lstlisting}
+  \begin{itemize}
+    \item First \alert{announce} the operator: \code{RECURSIVE Name(_)}, one \code{_} per argument.
+    \item Then define it as usual. Always have a base case (\code{n = 0}, \code{s = <<>>}).
+    \item No loops in expressions --- recursion is how we ``iterate'' inside an operator.
+  \end{itemize}
+  \begin{pitfall}
+    Forget the base case and TLC recurses until it gives up with a stack overflow.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{Practical: total and average grade}
+\begin{lstlisting}[style=small]
+\* sum of f[x] for all x in S: take any element, add the sum of the rest
+RECURSIVE SumOf(_, _)
+SumOf(S, f) == IF S = {} THEN 0
+               ELSE LET e == CHOOSE y \in S : TRUE
+                    IN  f[e] + SumOf(S \ {e}, f)
+
+Grades  == [ann |-> 5, ben |-> 3, cem |-> 6, dia |-> 6]
+Total   == SumOf(DOMAIN Grades, Grades)                  \* 20
+Average == Total \div Cardinality(DOMAIN Grades)         \* 5
+\end{lstlisting}
+  \begin{itemize}\small
+    \item \code{CHOOSE y \in S : TRUE}: ``any element of \code{S}'' --- handy for recursion over sets.
+    \item We sum over the \alert{keys} (students), not over the values.
+  \end{itemize}
+  \begin{pitfall}[Sets swallow duplicates]
+    Summing the \emph{set} of grades \texttt{\{3, 5, 6\}} gives 14, not 20 --- one 6 is lost.
+  \end{pitfall}
+\end{frame}
+
+% =====================================================================
+\section{Putting it together: the knapsack problem}
+% =====================================================================
+
+\begin{frame}{The knapsack problem}
+  You go hiking. Your backpack carries at most \alert{4 kg}. What do you pack?
+  \begin{center}
+  \begin{tabular}{lcc}
+    \toprule
+    Item & Weight (kg) & Value (how much you want it) \\
+    \midrule
+    tent   & 2 & 3 \\
+    food   & 2 & 2 \\
+    camera & 1 & 1 \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item Goal: the \alert{largest total value} that still fits.
+    \item Same problem: which jobs fit on a server, which features fit in a sprint, \dots
+    \item We build it in steps: \emph{data} $\to$ \emph{all choices} $\to$ \emph{valid choices} $\to$
+          \emph{best value} $\to$ an \emph{algorithm} $\to$ \emph{check it}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Step 1--2: the data and all possible selections}
+  \specfile{Knapsack1\_Definition.tla}
+\begin{lstlisting}[style=small]
+Capacity == 4                                       \* kg
+weight   == [tent |-> 2, food |-> 2, camera |-> 1]  \* a function: item -> kg
+value    == [tent |-> 3, food |-> 2, camera |-> 1]
+Items    == DOMAIN weight                           \* {"tent", "food", "camera"}
+
+Selections    == SUBSET Items                       \* 8 ways to pack
+WeightOf(sel) == SumOf(sel, weight)                 \* SumOf: previous section
+ValueOf(sel)  == SumOf(sel, value)
+\end{lstlisting}
+  \small
+  \code!WeightOf({"tent", "camera"}) = 3!,\quad \code!ValueOf({"tent", "camera"}) = 4!
+  \normalsize
+  \begin{keyidea}
+    A selection is just a \alert{subset} of the items. \code{SUBSET Items} lists every possible answer ---
+    we never have to write a search ourselves.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Step 3--4: valid selections and the best value}
+\begin{lstlisting}[style=small]
+Fits(sel)       == WeightOf(sel) <= Capacity
+ValidSelections == {sel \in Selections : Fits(sel)}                \* filter
+BestValue       == Max({ValueOf(sel) : sel \in ValidSelections})   \* map, Max
+BestSelection   == CHOOSE sel \in ValidSelections :
+                     ValueOf(sel) = BestValue
+\end{lstlisting}
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    Expression & Value & Why \\
+    \midrule
+    \texttt{Fits(Items)} & \texttt{FALSE} & 2 + 2 + 1 = 5 kg \\
+    \texttt{Cardinality(ValidSelections)} & \texttt{7} & all subsets except all three \\
+    \texttt{BestValue} & \texttt{5} & tent + food \\
+    \texttt{BestSelection} & \texttt{\{"tent", "food"\}} & the only one with value 5 \\
+    \bottomrule
+  \end{tabular}
+  \normalsize
+  \begin{keyidea}
+    \alert{Brute force}: slow for 100 items, but obviously correct --- the \emph{answer key}.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Step 5: a greedy algorithm}
+  \specfile{Knapsack2\_Greedy.tla}\quad Idea: take the most valuable item that still fits, repeat.
+\begin{lstlisting}[style=tiny]
+MostValuable(S) == CHOOSE i \in S : \A j \in S : value[j] <= value[i]
+
+(*--algorithm greedy
+variables remaining = Items, taken = {};
+begin
+  Pick:
+    while remaining # {} do
+      with item = MostValuable(remaining) do       \* "with x = e": just a name for a value
+        if Fits(taken \union {item}) then
+          taken := taken \union {item};
+        end if;
+        remaining := remaining \ {item};
+      end with;
+    end while;
+  Check:
+    assert ValueOf(taken) = BestValue;             \* as good as the answer key?
+end algorithm; *)
+\end{lstlisting}
+  \small Tent (3) fits, food (2) fits, camera does not: value 5 = \code{BestValue}. TLC: \alert{no error}. Ship it?
+\end{frame}
+
+\begin{frame}[fragile]{Step 6: check greedy for \emph{all} item tables}
+  \specfile{Knapsack3\_AllInputs.tla}\quad \code{weight} and \code{value} become variables
+  (their operators move into \code{define}):
+\begin{lstlisting}[style=small]
+variables
+  weight \in [Items -> 1..4],     \* 4^3 = 64 weight tables
+  value  \in [Items -> 1..3],     \* 3^3 = 27 value tables  -> 1728 inputs
+  remaining = Items, taken = {};
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: The first argument of Assert evaluated to FALSE ...
+State 1: <Initial predicate>
+/\ weight = [camera |-> 2, food |-> 2, tent |-> 4]
+/\ value  = [camera |-> 2, food |-> 2, tent |-> 3]     ...
+/\ taken = {"tent"}  /\ pc = "Check"     (one possible counterexample, abridged)
+\end{lstlisting}
+  \small Greedy grabs the tent (value 3, 4 kg) and the bag is full.
+  Food + camera would weigh 4 kg and be worth \alert{4}.
+\end{frame}
+
+\begin{frame}{What just happened}
+  \begin{center}
+  \begin{tikzpicture}[node distance=1.0cm, box/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners,
+      minimum height=9mm,text width=3.3cm,align=center,font=\small}]
+    \node[box] (d) {\textbf{definition}\\\texttt{SUBSET}, filter, \texttt{Max}\\(what is right)};
+    \node[box, right=of d] (a) {\textbf{algorithm}\\PlusCal greedy\\(how we compute)};
+    \node[box, right=of a] (i) {\textbf{all inputs}\\\texttt{[Items -> 1..4]}\\(\texttt{x \textbackslash in S})};
+    \node[box, below=0.8cm of a, draw=tlaRed, fill=tlaRed!8, text width=4.5cm] (r) {\texttt{assert} compares them\\$\Rightarrow$ counterexample};
+    \draw[trans] (d) -- (r); \draw[trans] (a) -- (r); \draw[trans] (i) -- (r);
+  \end{tikzpicture}
+  \end{center}
+  \begin{keyidea}
+    One hand-picked test passed (step 5). The exhaustive check over 1\,728 small inputs failed (step 6).
+    This pattern --- \alert{definition vs.\ algorithm over all small inputs} --- is the heart of lecture 7.
+  \end{keyidea}
+  \small In lecture 4 we replace the hard-coded \texttt{Capacity} and \texttt{Items} by \texttt{CONSTANTS}.
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Cheat sheet: TLA+ $\leftrightarrow$ Python}
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    TLA+ & Python & Meaning \\
+    \midrule
+    \texttt{Op(x) == e} & \texttt{def op(x): return e} & named expression \\
+    \texttt{IF c THEN a ELSE b} & \texttt{a if c else b} & conditional value \\
+    \texttt{LET y == e IN \dots} & local name & helper value \\
+    \texttt{\textbackslash A x \textbackslash in S : P} & \texttt{all(P for x in S)} & for all \\
+    \texttt{\textbackslash E x \textbackslash in S : P} & \texttt{any(P for x in S)} & there exists \\
+    \texttt{\{f(x) : x \textbackslash in S\}} & \texttt{\{f(x) for x in S\}} & map \\
+    \texttt{\{x \textbackslash in S : P\}} & \texttt{\{x for x in S if P\}} & filter \\
+    \texttt{CHOOSE x \textbackslash in S : P} & \texttt{next(x for x in S if P)} & the one with P \\
+    \texttt{[x \textbackslash in S |-> e]} & \texttt{\{x: e for x in S\}} & function / dict \\
+    \texttt{f[x]}, \texttt{DOMAIN f} & \texttt{f[x]}, \texttt{f.keys()} & lookup, keys \\
+    \texttt{[S -> T]} & \texttt{itertools.product} & all dicts \\
+    \texttt{[f EXCEPT ![k] = v]} & \texttt{\{**f, k: v\}} & changed copy \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+\begin{frame}{Recap}
+  \begin{recap}
+    \begin{itemize}
+      \item An \textbf{operator} is a named expression; a \texttt{define} block lets it see variables.
+      \item \texttt{IF}, \texttt{CASE}, \texttt{LET} build values; \texttt{ELSE} is mandatory.
+      \item \texttt{=>} is ``if \dots\ then''; \texttt{\textbackslash A} $\approx$ \texttt{all}, \texttt{\textbackslash E} $\approx$ \texttt{any};
+            over the empty set: \texttt{TRUE} and \texttt{FALSE}.
+      \item Sets: map \texttt{\{f(x) : x \textbackslash in S\}}, filter \texttt{\{x \textbackslash in S : P\}}, \texttt{SUBSET}, \texttt{CHOOSE}.
+      \item Functions are fixed-key dictionaries; records and sequences \emph{are} functions.
+      \item \texttt{x \textbackslash in [S -> T]} generates \textbf{all test inputs}.
+      \item Write the obvious \emph{definition}, then let TLC compare the clever \emph{algorithm} with it.
+    \end{itemize}
+  \end{recap}
+\end{frame}
+
+\begin{frame}{Exercises (1/2)}
+  \begin{tryit}[Exercise 1 --- playground (easy)]
+    In \texttt{Operators2\_IfCaseLet.tla}, add an operator \texttt{Min2(a, b)} and
+    \texttt{Clamp(x, lo, hi)} (keep \texttt{x} between \texttt{lo} and \texttt{hi}) using \texttt{IF} or \texttt{LET}.
+    Add asserts for them and run TLC. Then break one assert on purpose and read the error.
+  \end{tryit}
+  \begin{tryit}[Exercise 2 --- quantifiers (easy)]
+    In \texttt{Quantifiers1.tla}, write \texttt{HasDuplicates(s)} for a sequence \texttt{s}
+    (``some value appears at two different positions'') and \texttt{AllEven(S)}.
+    Check them on \texttt{<<1, 2, 1>>}, \texttt{<<>>}, \texttt{\{2, 4\}}, \texttt{\{\}}.
+  \end{tryit}
+  \begin{tryit}[Exercise 3 --- two definitions, all inputs (medium)]
+    Write \texttt{IsSorted2(s)} with \emph{two} indices
+    (``for all $i < j$: \texttt{s[i] <= s[j]}''). Like \texttt{Meetings1\_Naive.tla},
+    let TLC check \texttt{IsSorted(s) <=> IsSorted2(s)} for every
+    \texttt{s \textbackslash in UNION \{[1..n -> 1..3] : n \textbackslash in 1..4\}}.
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Exercises (2/2)}
+  \begin{tryit}[Exercise 4 --- meeting rooms (medium)]
+    A room's schedule is a \emph{set} of meetings. Define \texttt{NoDoubleBooking(schedule)} with
+    \texttt{\textbackslash A} and \texttt{Overlap}. How many schedules with at most 2 meetings between 8:00 and 12:00 are
+    double-booked? (Hint: filter \texttt{SUBSET AllMeetings} and use \texttt{Cardinality}.)
+  \end{tryit}
+  \begin{tryit}[Exercise 5 --- fix the max algorithm (medium)]
+    Fix \texttt{MaxSeq2\_Negative.tla} so that TLC reports no error. Is your fix still correct
+    for the empty sequence? What does \texttt{Max} do for the empty set?
+  \end{tryit}
+  \begin{tryit}[Exercise 6 --- a smarter greedy (harder)]
+    In \texttt{Knapsack3\_AllInputs.tla}, change \texttt{MostValuable} to pick the item with the best
+    value \emph{per kg} (compare \texttt{value[j] * weight[i] <= value[i] * weight[j]} to avoid decimals).
+    Does TLC still find a counterexample? Explain it with a 2-item example.
+  \end{tryit}
+\end{frame}
+
+\end{document}

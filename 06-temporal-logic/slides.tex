@@ -1,0 +1,991 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../common/preamble.tex}
+
+% A film strip of states: \filmstrip{yes/P, no/$\neg$P, more/\dots}
+%   yes  = the property holds in this state (green)
+%   no   = it does not hold (grey)
+%   bad  = a state where something went wrong (red)
+%   req  = a second kind of highlighted state (orange)
+%   more = "and so on" (no box)
+\tikzset{
+  yes/.style={snap,draw=tlaGreen,fill=tlaGreen!18},
+  no/.style={snap,draw=tlaGray!70,fill=tlaGray!8},
+  bad/.style={badsnap},
+  req/.style={snap,draw=tlaOrange,fill=tlaOrange!15},
+  more/.style={font=\large},
+}
+\newcommand{\filmstrip}[1]{%
+  \begin{tikzpicture}[x=1.4cm]
+    \foreach [count=\i] \st/\txt in {#1} {
+      \node[\st, minimum width=1.15cm, minimum height=6mm, align=center] (f\i) at (\i,0) {\txt};
+      \ifnum\i>1
+        \pgfmathtruncatemacro{\prev}{\i-1}
+        \draw[trans] (f\prev) -- (f\i);
+      \fi
+    }
+  \end{tikzpicture}}
+
+\title{Lecture 6: Temporal Logic}
+\subtitle{TLA+ and PlusCal --- a slow, practical introduction}
+\date{}
+\author{}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{frame}{Where we are}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{You already know}
+    \begin{itemize}
+      \item invariants: ``\emph{nothing bad ever happens}''
+      \item processes, labels = atomic steps, \texttt{await}
+      \item deadlock: nobody can move
+      \item the \texttt{.cfg} file: \texttt{INVARIANT}, \texttt{CONSTANTS}, \texttt{CHECK\_DEADLOCK}
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{Open question from lecture 5}
+    \begin{itemize}
+      \item The ordered philosophers never deadlock.
+      \item But does \emph{every} philosopher eventually eat?
+    \end{itemize}
+    \begin{analogy}[Today]
+      ``Nothing bad happens'' is half the story.
+      The other half: ``\alert{something good eventually happens}''.
+    \end{analogy}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Today's goals}
+  By the end of this lecture you can
+  \begin{enumerate}
+    \item tell \textbf{safety} from \textbf{liveness} properties
+    \item explain \textbf{stuttering} and why it breaks ``eventually''
+    \item read and write \texttt{[]}, \texttt{<>}, \texttt{\textasciitilde{}>}, \texttt{[]<>}, \texttt{<>[]}
+          --- and say each in plain words
+    \item check them with \texttt{PROPERTY} in the \texttt{.cfg}
+    \item add \textbf{weak fairness} (\texttt{fair process}) and \textbf{strong fairness} (\texttt{fair+})
+          --- and know when you need which
+    \item read a liveness error trace that ends in a \alert{loop}
+  \end{enumerate}
+\end{frame}
+
+% =====================================================================
+\section{What invariants cannot say}
+% =====================================================================
+
+\begin{frame}[fragile]{The laziest server in the world}
+  \specfile{Server1\_DoNothing.tla}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=small]
+variables answer = "none";
+
+process server = "server"
+begin
+  Idle:
+    skip;   \* never answers
+end process;
+\end{lstlisting}
+\begin{lstlisting}[style=small]
+NoWrongAnswer ==
+  answer \in {"none", "42"}
+\end{lstlisting}
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+INVARIANT NoWrongAnswer
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Model checking completed.
+No error has been found.
+\end{lstlisting}
+    \small
+    \begin{itemize}
+      \item The server never gives a \emph{wrong} answer \dots
+      \item \dots\ because it never gives \alert{any} answer.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Safety and liveness}
+  \begin{center}
+  \small
+  \footnotesize
+  \begin{tabular}{p{3.0cm}p{4.6cm}p{4.6cm}}
+    \toprule
+    & \textbf{Safety} & \textbf{Liveness} \\
+    \midrule
+    In plain words & nothing bad \emph{ever} happens & something good \emph{eventually} happens \\
+    Bank   & the balance is never negative & every transfer eventually completes \\
+    Server & never a wrong answer & every request eventually gets an answer \\
+    Counter-example & a \alert{finite} trace ending in a bad state & an \alert{infinite} trace in which the good thing never happens \\
+    Tool so far & \texttt{INVARIANT} & --- (today: \texttt{PROPERTY}) \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{keyidea}
+    Doing nothing is always safe. A spec that \emph{never moves} passes every safety check.
+    Only liveness properties catch a system that is ``correct but useless''.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{Behaviours are infinite}
+% =====================================================================
+
+\begin{frame}{A behaviour never ends}
+  In TLA+, every behaviour is an \alert{infinite} sequence of states.
+  \vspace{0.3em}
+
+  A traffic light, cycling forever:\par
+  \filmstrip{no/red, no/green, no/yellow, no/red, no/green, no/yellow, more/\dots}
+  \vspace{0.3em}
+
+  A program that terminates: the last state simply \alert{repeats forever}:\par
+  \filmstrip{no/pc=A, no/pc=B, no/Done, no/Done, no/Done, no/Done, more/\dots}
+  \vspace{0.3em}
+  \begin{analogy}
+    A film that ends on a still image: the projector keeps running, but every frame shows
+    the same picture.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}{Stuttering: a step where nothing changes}
+  \begin{itemize}
+    \item A \textbf{stuttering step} goes from a state to the \alert{same} state.
+    \item TLA+ always allows stuttering steps --- any number of them, at any time.
+  \end{itemize}
+  \filmstrip{no/red, no/red, no/red, no/green, no/green, no/yellow, more/\dots}
+  \vspace{0.2em}
+
+  \textbf{Why is that allowed?}
+  \begin{enumerate}
+    \item Your spec is only \emph{part} of the world. While nothing changes in \emph{your} variables,
+          something else (another machine, a clock, a user) may be taking steps.
+    \item A spec says what a system \emph{may} do, not how fast. A real process can be paused,
+          swapped out, or slow --- for a while.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}{But stuttering \emph{forever}?}
+  Nothing in our specs so far says that a process must \alert{ever} take its next step.
+  \vspace{0.3em}
+  \filmstrip{no/none, no/none, no/none, no/none, no/none, no/none, more/\dots}
+  \vspace{0.3em}
+  \begin{itemize}
+    \item This is a legal behaviour of \emph{every} spec we wrote so far: the system just stops,
+          right at the start, and stutters forever.
+    \item It cannot break an invariant (no new state is ever reached).
+    \item But it breaks every ``eventually'' property.
+  \end{itemize}
+  \begin{pitfall}
+    The real server's code says \texttt{answer := "42"} --- and still TLC will say:
+    ``it may never answer''. We will see why, and how to fix it, in a minute.
+  \end{pitfall}
+\end{frame}
+
+% =====================================================================
+\section{Five temporal operators}
+% =====================================================================
+
+\begin{frame}[fragile]{\texttt{[]P} --- ``always P''}
+  \filmstrip{yes/P, yes/P, yes/P, yes/P, yes/P, yes/P, more/\dots}
+  \vspace{0.3em}
+  \begin{itemize}
+    \item \code{[]P} is true for a behaviour if \code{P} holds in \alert{every} state of it.
+    \item Pronounced ``always P'' or ``box P''.
+    \item \code{[]P} with a state predicate \code{P} is exactly what \code{INVARIANT P} checks.
+  \end{itemize}
+\begin{lstlisting}
+AlwaysValid == [](light \in {"red", "green", "yellow"})
+\end{lstlisting}
+  \begin{analogy}
+    ``The fridge is \emph{always} below 8\,°C.''
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{<>P} --- ``eventually P''}
+  \filmstrip{no/red, no/red, yes/green, no/yellow, no/red, no/red, more/\dots}
+  \vspace{0.3em}
+  \begin{itemize}
+    \item \code{<>P} is true if \code{P} holds in \alert{at least one} state, now or later.
+    \item Pronounced ``eventually P'' or ``diamond P''.
+    \item It does \emph{not} say when --- only that it is not ``never''.
+    \item Once was enough: afterwards \code{P} may become false again.
+  \end{itemize}
+\begin{lstlisting}
+EventuallyGreen == <>(light = "green")
+\end{lstlisting}
+  \begin{analogy}
+    ``My parcel will \emph{eventually} arrive.'' (No promise about the day.)
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{P \textasciitilde{}> Q} --- ``P leads to Q''}
+  \filmstrip{no/idle, req/ask, req/wait, yes/reply, no/idle, req/ask, yes/reply, more/\dots}\\[0.2em]
+  {\scriptsize orange: P (``a request is open''), green: Q (``the answer is sent'')}
+  \vspace{0.3em}
+  \begin{itemize}
+    \item \code{P ~> Q}: \alert{every time} \code{P} holds, \code{Q} holds then or later.
+    \item Same as \code{[](P => <>Q)}: ``always, if P then eventually Q''.
+    \item Unlike \code{<>Q}, it applies to \emph{every} occurrence of \code{P}, not just once.
+  \end{itemize}
+\begin{lstlisting}
+RedLeadsToGreen == (light = "red") ~> (light = "green")
+\end{lstlisting}
+  \begin{analogy}
+    ``Every time you press the lift button, the lift eventually comes.''
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{[]<>P} --- ``P again and again''}
+  \filmstrip{no/red, yes/green, no/yellow, no/red, yes/green, no/yellow, no/red, yes/green, more/\dots}
+  \vspace{0.3em}
+  \begin{itemize}
+    \item \code{[]<>P}: at every moment, \code{P} will \emph{still} happen later.
+    \item In other words: \code{P} is true \alert{infinitely often}.
+    \item Never ``and then it stopped for good''.
+  \end{itemize}
+\begin{lstlisting}
+GreenAgainAndAgain == []<>(light = "green")
+\end{lstlisting}
+  \begin{analogy}
+    ``The bus comes \emph{again and again}'' --- not only once in the morning.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{<>[]P} --- ``eventually always P''}
+  \filmstrip{no/20, no/19, no/18, no/19, yes/20, yes/20, yes/20, more/\dots}
+  \vspace{0.3em}
+  \begin{itemize}
+    \item \code{<>[]P}: from \alert{some point on}, \code{P} holds \emph{forever}.
+    \item Before that point, anything goes.
+    \item Typical: ``the system settles down'' / ``eventually consistent''.
+  \end{itemize}
+\begin{lstlisting}
+EventuallyConsistent == <>[](alice + bob = 20)
+\end{lstlisting}
+  \begin{analogy}
+    ``After the renovation, the shop is open --- and \emph{stays} open.''
+  \end{analogy}
+\end{frame}
+
+\begin{frame}{Cheat sheet}
+  \begin{center}
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    Formula & Read as & Everyday sentence \\
+    \midrule
+    \texttt{[]P}        & always P                & the fridge is always cold \\
+    \texttt{<>P}        & eventually P            & my parcel will arrive \\
+    \texttt{P \textasciitilde{}> Q}  & P leads to Q            & every lift call is eventually served \\
+    \texttt{[]<>P}      & infinitely often P      & the bus comes again and again \\
+    \texttt{<>[]P}      & eventually always P     & after the renovation, the shop stays open \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item \texttt{[]} talks about \emph{all} future states, \texttt{<>} about \emph{some} future state.
+    \item Read combinations left to right: \texttt{[]<>} = ``always, eventually again'';
+          \texttt{<>[]} = ``eventually, from then on always''.
+    \item \texttt{[]P} is safety. The other four are \alert{liveness}.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{Checking properties with TLC}
+% =====================================================================
+
+\begin{frame}[fragile]{\texttt{PROPERTY} in the \texttt{.cfg}}
+  \specfile{TrafficLight1\_NoFair.tla}
+  \begin{columns}[T]
+    \column{0.42\textwidth}
+\begin{lstlisting}[style=tiny]
+(*--algorithm traffic
+variables light = "red";
+begin
+  Cycle:
+    while TRUE do
+      if light = "red" then
+        light := "green";
+      elsif light = "green" then
+        light := "yellow";
+      else
+        light := "red";
+      end if;
+    end while;
+end algorithm; *)
+\end{lstlisting}
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=small]
+\* after END TRANSLATION:
+AlwaysValid ==
+  [](light \in {"red", "green", "yellow"})
+EventuallyGreen == <>(light = "green")
+\end{lstlisting}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+PROPERTY AlwaysValid
+PROPERTY EventuallyGreen
+\end{lstlisting}
+    \footnotesize
+    \begin{itemize}
+      \item \code{INVARIANT}: a \emph{state} predicate, checked state by state.
+      \item \code{PROPERTY}: a \emph{temporal} formula about whole behaviours.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{TLC says: the light may never turn green}
+\begin{lstlisting}[style=tlc]
+Error: Temporal properties were violated.
+Error: The following behavior constitutes a counter-example:
+State 1: <Initial predicate>
+  light = "red"
+  pc = "Cycle"
+State 2: Stuttering                                         (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item Read it as: ``start with red, then \alert{stutter forever}''.
+    \item Nothing in the spec forces the \code{Cycle} step to ever happen.
+    \item \code{AlwaysValid} is fine; \code{EventuallyGreen} is violated.
+  \end{itemize}
+  \begin{keyidea}
+    \texttt{Stuttering} at the end of a trace means: ``the system \emph{could} have
+    moved, but nobody made it''. The fix is to say that it \alert{must} move: \textbf{fairness}.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{Weak fairness}
+% =====================================================================
+
+\begin{frame}{Weak fairness: ``if you can, you eventually will''}
+  \begin{keyidea}[Weak fairness]
+    If a process is able to take a step \alert{continuously} (all the time, without interruption),
+    then it eventually takes that step.
+  \end{keyidea}
+  \begin{analogy}
+    A waiter in a quiet restaurant: if you sit there waiting, and the waiter is free all the time,
+    eventually the waiter comes to your table.
+  \end{analogy}
+  \begin{itemize}
+    \item It rules out ``\emph{stuttering forever while a step is possible}''.
+    \item It does \emph{not} force a step that is impossible (a blocked \texttt{await}).
+    \item It says nothing about \emph{when} --- just ``not never''.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Weak fairness in PlusCal}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Single-process algorithm}
+\begin{lstlisting}[style=small]
+(*--fair algorithm traffic
+variables light = "red";
+begin
+  ...
+\end{lstlisting}
+    \textbf{Processes}: one by one
+\begin{lstlisting}[style=small]
+fair process server = "server"
+begin
+  ...
+\end{lstlisting}
+    \column{0.46\textwidth}
+    \small
+    \begin{itemize}
+      \item \code{fair} only changes the \code{Spec} formula that the translator generates.
+            The code of the algorithm stays the same.
+      \item Non-fair processes may still stop forever. Use this for parts of the world you
+            do not control (a user who may never click).
+      \item How it looks in TLA+ (\code{WF_vars}): Appendix~C.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The fair traffic light}
+  \specfile{TrafficLight2\_Fair.tla}\quad --- the same code, with \code{--fair algorithm}:
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=small]
+AlwaysValid ==
+  [](light \in {"red","green","yellow"})
+EventuallyGreen ==
+  <>(light = "green")
+GreenAgainAndAgain ==
+  []<>(light = "green")
+RedLeadsToGreen ==
+  (light = "red") ~> (light = "green")
+\end{lstlisting}
+    \column{0.46\textwidth}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+PROPERTY AlwaysValid
+PROPERTY EventuallyGreen
+PROPERTY GreenAgainAndAgain
+PROPERTY RedLeadsToGreen
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Model checking completed.
+No error has been found.
+\end{lstlisting}
+  \end{columns}
+  \small
+  The \code{Cycle} step is always possible (\code{while TRUE}), so weak fairness forces it
+  to happen again and again: red $\to$ green $\to$ yellow $\to$ red $\to \dots$
+\end{frame}
+
+\begin{frame}[fragile]{Back to the server: four versions}
+  \begin{center}
+  \small
+  \begin{tabular}{llll}
+    \toprule
+    Spec (in \texttt{specs/}) & Code & \texttt{fair}? & \texttt{EventuallyAnswered} \\
+    \midrule
+    \texttt{Server1\_DoNothing}     & \texttt{skip}           & no  & not checked (invariant \yes) \\
+    \texttt{Server2\_DoNothingLive} & \texttt{skip}           & no  & \no\ never answers \\
+    \texttt{Server3\_Answers}       & \texttt{answer := "42"} & no  & \no\ may stutter forever \\
+    \texttt{Server4\_Fair}          & \texttt{answer := "42"} & yes & \yes\ ok \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+\begin{lstlisting}
+EventuallyAnswered == <>(answer = "42")
+\end{lstlisting}
+  \begin{itemize}
+    \item Server~2 is a \alert{real bug}: no fairness can make \code{skip} produce an answer.
+    \item Server~3 is a \alert{missing assumption}: the code is fine, but we never said it must run.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{Reading liveness counterexamples}
+% =====================================================================
+
+\begin{frame}[fragile]{A traffic light that may break}
+  \specfile{TrafficLight3\_Broken.tla}\quad From red, the light either turns green \emph{or} breaks
+  and blinks forever. The algorithm is \code{fair}.
+  \begin{columns}[T]
+    \column{0.46\textwidth}
+\begin{lstlisting}[style=tiny]
+(*--fair algorithm traffic_broken
+variables light = "red";
+begin
+  Cycle:
+    while TRUE do
+      if light = "red" then
+        either
+          light := "green";
+        or
+          light := "flash";
+        end either;
+\end{lstlisting}
+    \column{0.46\textwidth}
+\begin{lstlisting}[style=tiny]
+      elsif light = "green" then
+        light := "yellow";
+      elsif light = "yellow" then
+        light := "red";
+      elsif light = "flash" then
+        light := "dark";
+      else
+        light := "flash";
+      end if;
+    end while;
+end algorithm; *)
+\end{lstlisting}
+  \end{columns}
+  \begin{tryit}
+    Does \texttt{EventuallyGreen == <>(light = "green")} hold? Predict!
+  \end{tryit}
+\end{frame}
+
+\begin{frame}[fragile]{The trace ends in a loop}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=tlc]
+Error: Temporal properties were violated.
+State 1: <Initial predicate>
+  light = "red"
+State 2: <Cycle>
+  light = "flash"
+State 3: <Cycle>
+  light = "dark"
+Back to state 2: <Cycle>
+                        (abridged)
+\end{lstlisting}
+    \column{0.42\textwidth}
+    \vspace{1em}
+    \begin{tikzpicture}[node distance=4mm]
+      \node[no, font=\ttfamily\small] (s1) {1: red};
+      \node[bad, font=\ttfamily\small, right=of s1] (s2) {2: flash};
+      \node[bad, font=\ttfamily\small, right=of s2] (s3) {3: dark};
+      \draw[trans] (s1) -- (s2);
+      \draw[trans] (s2) -- (s3);
+      \draw[trans] (s3.south) to[out=-90, in=-90, looseness=1.2] node[below, font=\scriptsize]{back to state 2} (s2.south);
+    \end{tikzpicture}
+  \end{columns}
+  \begin{keyidea}
+    A liveness counterexample is a \alert{lasso}: a finite path, then a loop that repeats
+    \emph{forever}. ``\texttt{Back to state 2}'' closes the loop. The good thing (green) never
+    happens anywhere in the loop.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{How to read a liveness counterexample}
+  \begin{enumerate}
+    \item Find where the \alert{loop} starts (``Back to state $N$'') --- or the \texttt{Stuttering} line.
+    \item The part before it is just ``how we got there''. The loop is the problem.
+    \item Check: is the good thing (\texttt{green}, the answer, \dots) missing in \emph{every} state of the loop?
+          (It must be --- that is why it is a counterexample.)
+    \item Ask: \textbf{which process could have helped, but did not?}
+    \begin{itemize}
+      \item It was able to move all the time $\Rightarrow$ it needs \alert{fairness}.
+      \item It was able to move only \emph{sometimes} $\Rightarrow$ maybe \alert{strong} fairness (soon).
+      \item It was never able to move $\Rightarrow$ a \alert{real bug} in the design.
+    \end{itemize}
+  \end{enumerate}
+  \small Broken traffic light: the loop is allowed by the code (\texttt{either}), so it is a real
+  behaviour --- fairness does not choose branches of \texttt{either} for you.
+\end{frame}
+
+% =====================================================================
+\section{More examples}
+% =====================================================================
+
+\begin{frame}[fragile]{Request / response}
+  \specfile{RequestResponse1.tla}\quad Two clients send one request each; a server answers them.
+  \begin{columns}[T]
+    \column{0.46\textwidth}
+\begin{lstlisting}[style=tiny]
+Clients == {"alice", "bob"}
+
+(*--algorithm request_response
+variables
+  inbox = {}, answered = {};
+
+fair process client \in Clients
+begin
+  Ask:
+    inbox := inbox \union {self};
+  WaitAnswer:
+    await self \in answered;
+end process;
+\end{lstlisting}
+    \column{0.46\textwidth}
+\begin{lstlisting}[style=tiny]
+process server = "server"   \* NOT fair
+begin
+  Serve:
+    while answered /= Clients do
+      with c \in inbox do
+        inbox := inbox \ {c};
+        answered :=
+          answered \union {c};
+      end with;
+    end while;
+end process;
+\end{lstlisting}
+  \end{columns}
+  \small
+  \code{with c \in inbox} blocks while the inbox is empty (lecture 5: \code{with} picks an element).
+\end{frame}
+
+\begin{frame}[fragile]{Every request is answered: \texttt{\textasciitilde{}>}}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+\begin{lstlisting}[style=small]
+EveryRequestAnswered ==
+  \A c \in Clients :
+    (c \in inbox) ~> (c \in answered)
+\end{lstlisting}
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+PROPERTY EveryRequestAnswered
+\end{lstlisting}
+  \end{columns}
+  \begin{itemize}
+    \item ``For every client \code{c}: whenever \code{c} is waiting in the inbox,
+          \code{c} is eventually answered.''
+    \item A property may quantify (\code{\A}) over a \alert{constant} set, like \code{Clients}.
+    \item \code{<>(c \in answered)} would be weaker: it does not say ``\emph{after} the request''.
+          Here both mean the same, but with repeated requests they don't.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Request / response: fail, then fix}
+\begin{lstlisting}[style=tlc]
+Error: Temporal properties were violated.
+State 1: <Initial predicate>   inbox = {}                 answered = {}
+State 2: <Ask("alice")>        inbox = {"alice"}          answered = {}
+State 3: <Ask("bob")>          inbox = {"alice", "bob"}   answered = {}
+State 4: Stuttering                          (one possible trace, abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item Both clients ask (they are fair), then the server stops forever.
+    \item The server \emph{could} serve all the time --- so it lacks weak fairness.
+  \end{itemize}
+  \specfile{RequestResponse2\_Fair.tla}: \code{fair process server = "server"}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{The bank: money in flight}
+  \specfile{Bank1\_Invariant.tla}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+\begin{lstlisting}[style=tiny]
+variables alice = 10, bob = 10;
+
+process transfer \in 1..2
+variables amount \in 1..2;
+begin
+  Withdraw:
+    alice := alice - amount;
+  Deposit:
+    bob := bob + amount;
+end process;
+\end{lstlisting}
+\begin{lstlisting}[style=small]
+Consistent == alice + bob = 20
+\end{lstlisting}
+    \column{0.48\textwidth}
+\begin{lstlisting}[style=tlc]
+Error: Invariant Consistent
+       is violated.
+State 1: alice = 10  bob = 10
+State 2: <Withdraw(1)>
+         alice = 9   bob = 10
+      (one possible trace, abridged)
+\end{lstlisting}
+    \small
+    Between \code{Withdraw} and \code{Deposit} the money is ``in flight''. The total is
+    \alert{not always} 20 --- and that is fine, as long as it is 20 again
+    \emph{eventually}, and stays so.
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The bank: eventually consistent}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \specfile{Bank2\_Eventually.tla}
+\begin{lstlisting}[style=small]
+EventuallyConsistent ==
+  <>[](alice + bob = 20)
+\end{lstlisting}
+\begin{lstlisting}[style=cfg]
+PROPERTY EventuallyConsistent
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: Temporal properties
+       were violated.
+... <Withdraw(1)> alice = 9
+... Stuttering      (abridged)
+\end{lstlisting}
+    \column{0.48\textwidth}
+    \specfile{Bank3\_Fair.tla}
+\begin{lstlisting}[style=small]
+fair process transfer \in 1..2
+\end{lstlisting}
+\begin{lstlisting}[style=cfg]
+PROPERTY EventuallyConsistent
+PROPERTY Termination
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Model checking completed.
+No error has been found.
+\end{lstlisting}
+  \end{columns}
+  \vspace{0.3em}
+  \small Without fairness a transfer may withdraw and then never deposit: money lost forever.
+  With \code{fair}, every started transfer finishes --- and then the total stays 20.
+\end{frame}
+
+\begin{frame}[fragile]{Termination}
+  ``\emph{Every process eventually finishes}'' is so common that the translator writes it for you:
+\begin{lstlisting}[style=small]
+\* generated (multi-process algorithm):
+Termination == <>(\A self \in ProcSet: pc[self] = "Done")
+\* generated (single-process algorithm):
+Termination == <>(pc = "Done")
+\end{lstlisting}
+  \begin{itemize}
+    \item Just add \code{PROPERTY Termination} to the \code{.cfg}.
+    \item \code{ProcSet} is the set of all process ids (also generated).
+    \item Without fairness, \code{Termination} fails for every non-trivial spec (stuttering!).
+    \item Lecture 7 uses it a lot: ``\emph{the algorithm always finishes}''.
+  \end{itemize}
+  \begin{pitfall}[Termination is not deadlock freedom]
+    A deadlocked system never terminates. But a system that runs forever (a server loop) is not
+    deadlocked either. Decide which one your system \emph{should} do.
+  \end{pitfall}
+\end{frame}
+
+% =====================================================================
+\section{Strong fairness}
+% =====================================================================
+
+\begin{frame}{A printer with a flickering power switch}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \begin{itemize}
+      \item A printer has one job to print.
+      \item It can only print while the power switch is \texttt{on}.
+      \item Somebody keeps toggling the switch: on, off, on, off, \dots\ forever.
+      \item Both processes are \texttt{fair}.
+    \end{itemize}
+    \textbf{Question:} does the page eventually get printed?
+    \column{0.47\textwidth}
+    \begin{tikzpicture}[x=0.48cm, y=0.8cm]
+      \node[font=\scriptsize, anchor=east] at (0,1) {switch on};
+      \node[font=\scriptsize, anchor=east] at (0,0) {can print};
+      \foreach \t in {0,2,4,6} {
+        \fill[tlaGreen!50] (\t+1,0.8) rectangle (\t+2,1.2);
+        \fill[tlaGreen!50] (\t+1,-0.2) rectangle (\t+2,0.2);
+      }
+      \draw[tlaGray] (0,0.8) rectangle (8,1.2);
+      \draw[tlaGray] (0,-0.2) rectangle (8,0.2);
+      \node[font=\scriptsize] at (8.7,0.5) {\dots};
+      \draw[->, tlaGray] (0,-0.6) -- (8,-0.6) node[right, font=\scriptsize]{time};
+    \end{tikzpicture}
+    \small Green = the step \texttt{PrintPage} is enabled.
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Weak fairness is not enough}
+  \specfile{Printer1\_WeakFair.tla}\quad \code{variables switch = "off", printed = FALSE;}
+  \begin{columns}[T]
+    \column{0.42\textwidth}
+\begin{lstlisting}[style=tiny]
+fair process toggler = "toggler"
+begin
+  Toggle:
+    while TRUE do
+      if switch = "off" then
+        switch := "on";
+      else
+        switch := "off";
+      end if;
+    end while;
+end process;
+\end{lstlisting}
+    \column{0.54\textwidth}
+\begin{lstlisting}[style=tiny]
+fair process printer = "printer"
+begin
+  PrintPage:
+    await switch = "on";
+    printed := TRUE;
+end process;
+
+EventuallyPrinted == <>printed
+\end{lstlisting}
+\begin{lstlisting}[style=tlc,basicstyle=\ttfamily\scriptsize\color{white}]
+Error: Temporal properties were violated.
+State 1: switch = "off"  printed = FALSE
+State 2: <Toggle>
+         switch = "on"   printed = FALSE
+Back to state 1: <Toggle>      (abridged)
+\end{lstlisting}
+  \end{columns}
+  \footnotesize \code{PrintPage}: enabled, disabled, enabled, \dots\ --- never \alert{continuously}.
+  Weak fairness makes no promise: the printer may wait forever.
+\end{frame}
+
+\begin{frame}{Strong fairness: ``again and again possible $\Rightarrow$ eventually done''}
+  \begin{keyidea}[Strong fairness]
+    If a process is able to take a step \alert{again and again} (infinitely often, even with
+    interruptions), then it eventually takes it.
+  \end{keyidea}
+  \begin{center}
+  \small
+  \begin{tabular}{lcc}
+    \toprule
+    The step is enabled \dots & weak fairness & strong fairness \\
+    \midrule
+    all the time, from some point on & must happen & must happen \\
+    again and again, with gaps (printer) & \alert{may never happen} & must happen \\
+    only finitely often, then never again & may never happen & may never happen \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{analogy}
+    Weak: a waiter who is \emph{free all the time} eventually comes.
+    Strong: a waiter who is free \emph{now and then} also eventually comes.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{Strong fairness in PlusCal}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{A whole process:} \code{fair+}\\
+    \specfile{Printer2\_StrongFair.tla}
+\begin{lstlisting}[style=small]
+fair+ process printer = "printer"
+begin
+  PrintPage:
+    await switch = "on";
+    printed := TRUE;
+end process;
+\end{lstlisting}
+    \column{0.48\textwidth}
+    \textbf{One label only:} \code{:+}\\
+    \specfile{Printer3\_LabelPlus.tla}
+\begin{lstlisting}[style=small]
+fair process printer = "printer"
+begin
+  PrintPage:+
+    await switch = "on";
+    printed := TRUE;
+end process;
+\end{lstlisting}
+  \end{columns}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.     (both versions)
+\end{lstlisting}
+  \small
+  \code{Label:+} is used inside a \code{fair} process: the rest of the process is weakly fair,
+  this one label is strongly fair. Handy when only one step is ``on and off'' enabled.
+\end{frame}
+
+% =====================================================================
+\section{The starving philosophers}
+% =====================================================================
+
+\begin{frame}[fragile]{Back to the philosophers}
+  \specfile{Philosophers1\_WeakFair.tla}\quad the ordered, deadlock-free version from lecture~5, now \code{fair}:
+\begin{lstlisting}[style=small]
+fair process phil \in 1..N
+...
+NobodyStarves == \A p \in 1..N : []<>(pc[p] = "Eat")
+\end{lstlisting}
+  \vspace{-0.3em}
+\begin{lstlisting}[style=cfg]
+CONSTANT N = 3
+PROPERTY NobodyStarves
+\end{lstlisting}
+  \begin{itemize}
+    \item ``Every philosopher eats \alert{again and again}''.
+    \item With \code{fair}: is it enough that nobody stops for no reason?
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Weak fairness: someone starves}
+\begin{lstlisting}[style=tlc]
+Error: Temporal properties were violated.
+State 1: <Initial predicate> ...
+...
+Back to state k: ...                                    (abridged)
+\end{lstlisting}
+  \small The loop has this shape (details vary):
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \centering
+    {\scriptsize fork 1:}\\
+    \filmstrip{yes/free, no/P1, yes/free, no/P1, yes/free, more/\dots}
+    \column{0.47\textwidth}
+    \small
+    \begin{itemize}
+      \item P3 needs fork~1. P1 keeps taking it, eating, and putting it back.
+      \item P3's step is enabled only in the short moments when fork 1 lies on the table.
+      \item Exactly the printer situation $\Rightarrow$ weak fairness allows P3 to starve.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Strong fairness: nobody starves}
+  \specfile{Philosophers2\_StrongFair.tla}
+\begin{lstlisting}[style=small]
+fair+ process phil \in 1..N
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.
+\end{lstlisting}
+  \begin{itemize}
+    \item A fork that is free again and again will eventually be grabbed by the one waiting for it.
+    \item Together with the fork ordering (no deadlock), every philosopher eats infinitely often.
+  \end{itemize}
+  \begin{pitfall}[Fairness is an assumption, not a fix]
+    \texttt{fair+} does not change the code: it \emph{assumes} a strongly fair scheduler.
+    Does your real system (OS threads, locks, a load balancer) guarantee that? If not,
+    fix the \emph{algorithm} instead (e.g.\ a queue of waiting philosophers).
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}{Practical tips for liveness}
+  \begin{itemize}
+    \item Check \textbf{safety first} (\texttt{INVARIANT}), then add \texttt{PROPERTY}.
+          Liveness checking is noticeably slower.
+    \item Start \alert{without} fairness: see the stuttering trace, then add exactly the fairness
+          you can justify.
+    \item Prefer \texttt{fair} (weak). Reach for \texttt{fair+} / \texttt{:+} only when a trace shows a
+          step that is enabled ``on and off''.
+    \item Don't make the environment fair (users, clients that may never click) unless you mean it.
+    \item Don't combine \texttt{SYMMETRY} with liveness properties: TLC may miss violations.
+    \item A liveness trace always ends in \texttt{Stuttering} or \texttt{Back to state $N$}:
+          look at the loop.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Recap}
+  \begin{recap}
+    \footnotesize
+    \begin{itemize}
+      \item \textbf{Safety}: nothing bad ever happens (\texttt{INVARIANT}).
+            \textbf{Liveness}: something good eventually happens (\texttt{PROPERTY}).
+      \item Behaviours are infinite; \textbf{stuttering} steps change nothing and are always allowed
+            --- so without fairness, ``eventually'' always fails.
+      \item \texttt{[]P} always, \texttt{<>P} eventually, \texttt{P \textasciitilde{}> Q} leads to,
+            \texttt{[]<>P} again and again, \texttt{<>[]P} eventually forever.
+      \item \textbf{Weak fairness} (\texttt{fair process}, \texttt{-{}-fair algorithm}):
+            continuously enabled $\Rightarrow$ eventually taken.
+      \item \textbf{Strong fairness} (\texttt{fair+ process}, \texttt{Label:+}):
+            enabled again and again $\Rightarrow$ eventually taken.
+      \item \texttt{Termination} is generated for you.
+      \item Liveness counterexamples are lassos: find the loop, ask who could have helped.
+    \end{itemize}
+  \end{recap}
+\end{frame}
+
+\begin{frame}{Exercises (1/2)}
+  \begin{tryit}[Exercise 1 --- predict, then check]
+    In \texttt{TrafficLight2\_Fair.tla}, add
+    \texttt{AlwaysRedAtTheEnd == <>[](light = "red")} as a \texttt{PROPERTY}. Predict TLC's answer
+    and the shape of the trace. Then run it.
+  \end{tryit}
+  \begin{tryit}[Exercise 2 --- the lazy server]
+    Run \texttt{Server2\_DoNothingLive.tla} and \texttt{Server3\_Answers.tla}. Both fail. Explain the
+    difference between the two traces in one sentence each. Would \texttt{fair} fix Server~2?
+  \end{tryit}
+  \begin{tryit}[Exercise 3 --- a repair crew]
+    In \texttt{TrafficLight3\_Broken.tla}, let a broken light (\texttt{"dark"}) be repaired:
+    it may go back to \texttt{"red"} instead of \texttt{"flash"} (use \texttt{either}).
+    Does \texttt{EventuallyGreen} hold now? Why (not)?
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Exercises (2/2)}
+  \begin{tryit}[Exercise 4 --- which fairness?]
+    In \texttt{RequestResponse2\_Fair.tla}, remove \texttt{fair} from the \emph{clients} only.
+    Does \texttt{EveryRequestAnswered} still hold? What about \texttt{Termination}?
+  \end{tryit}
+  \begin{tryit}[Exercise 5 --- the bank, stricter]
+    In \texttt{Bank3\_Fair.tla}, add the property ``every withdrawal is eventually followed by a
+    deposit'' using \texttt{\textasciitilde{}>} and \texttt{pc}. Check it with and without \texttt{fair}.
+  \end{tryit}
+  \begin{tryit}[Exercise 6 --- philosophers (harder)]
+    In \texttt{Philosophers2\_StrongFair.tla}, use \texttt{fair+} only for the labels
+    \texttt{TakeFirst} and \texttt{TakeSecond} (\texttt{fair process} + \texttt{:+}).
+    Does \texttt{NobodyStarves} still hold? Then try \texttt{N = 4}.
+  \end{tryit}
+\end{frame}
+
+\end{document}

@@ -1,0 +1,899 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../common/preamble.tex}
+
+\title{Lecture 1: An Example}
+\subtitle{TLA+ and PlusCal --- a slow, practical introduction}
+\date{}
+\author{}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{frame}{Where we are}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{What you already know (lecture 0)}
+    \begin{itemize}
+      \item \textbf{state} = snapshot of all variables
+      \item \textbf{behaviour} = sequence of states
+      \item \textbf{invariant} = true in every reachable state
+      \item a PlusCal algorithm lives inside a TLA+ module
+      \item \texttt{variables}, \texttt{:=}, \texttt{while}, \texttt{assert}
+      \item reading an error trace
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{What was missing}
+    \begin{itemize}
+      \item the light switch had only \alert{one} behaviour
+      \item we could have checked it in our head
+    \end{itemize}
+    \vspace{0.5em}
+    \begin{keyidea}
+      Today a tiny spec grows, one small step at a time,
+      from \alert{one} behaviour to \alert{many} --- and hides a real bug.
+    \end{keyidea}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Today's goals}
+  After this lecture you can
+  \begin{enumerate}
+    \item write a small single-process PlusCal algorithm with an \texttt{if};
+    \item let a variable start with \emph{any} value from a set (many initial states);
+    \item put an \alert{invariant} into the \texttt{.cfg} file and say how it differs from \texttt{assert};
+    \item explain why \alert{labels} decide what happens ``in one step'';
+    \item recognise a \alert{check-then-act race} in an error trace --- and fix it.
+  \end{enumerate}
+  \vspace{0.5em}
+  \small One running example: \textbf{a wire transfer from Alice to Bob}.
+  Every step is its own file in \texttt{01-an-example/specs/}.
+\end{frame}
+
+\begin{frame}{The story}
+  \begin{columns}[c]
+    \column{0.55\textwidth}
+    Alice and Bob each have \alert{5 CHF} at the bank.
+    Alice sends money to Bob.
+    \vspace{0.5em}
+
+    \textbf{What must be true?}
+    \begin{itemize}
+      \item Money is not created or destroyed:\\ Alice + Bob = 10 CHF.
+      \item Nobody's account goes below zero\\ (no \emph{overdraft}).
+      \item Bob eventually gets the money.
+    \end{itemize}
+    \column{0.4\textwidth}
+    \centering
+    \begin{tikzpicture}[node distance=2.4cm]
+      \node[snap, font=\small\ttfamily] (a) {Alice\\5 CHF};
+      \node[snap, font=\small\ttfamily, right=of a] (b) {Bob\\5 CHF};
+      \draw[trans] (a) -- node[above, font=\small]{amount} (b);
+    \end{tikzpicture}
+  \end{columns}
+  \begin{analogy}
+    You do this in your banking app every week. How hard can it be?
+  \end{analogy}
+\end{frame}
+
+\begin{frame}{The plan: seven small steps}
+  \small
+  \begin{center}
+  \begin{tabular}{clp{6.8cm}}
+    \toprule
+    Step & File & New idea \\
+    \midrule
+    1 & \texttt{Transfer1\_Basic}     & a fixed transfer, \texttt{assert} on the total \\
+    2 & \texttt{Transfer2\_Check}     & \texttt{if}: only send what Alice has \\
+    3 & \texttt{Transfer3\_Amounts}   & \texttt{amount \textbackslash in 1..6}: many initial states \\
+    4 & \texttt{Transfer4\_Invariant} & invariants in the \texttt{.cfg} instead of \texttt{assert} \\
+    5 & \texttt{Transfer5\_TwoSteps}  & two labels = two steps; money ``in flight'' \\
+    6 & \texttt{Transfer6\_Race}      & two transfers at once: \texttt{process}; a race \\
+    7 & \texttt{Transfer7\_Atomic}    & the fix; a glimpse of ``eventually'' \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  For each step: \alert{what changed} $\to$ \alert{what TLC says} $\to$ \alert{what we learned}.
+\end{frame}
+
+% =====================================================================
+\section{Step 1: a fixed transfer}
+% =====================================================================
+
+\begin{frame}[fragile]{Step 1: the whole spec}
+  \specfile{Transfer1\_Basic.tla}
+\begin{lstlisting}[style=tiny]
+---- MODULE Transfer1_Basic ----
+EXTENDS Integers, TLC   \* TLC is needed for `assert`
+
+(*--algorithm transfer
+variables
+  alice = 5,      \* Alice's balance
+  bob = 5,        \* Bob's balance
+  amount = 5;     \* how much Alice sends
+begin
+  Transfer:
+    alice := alice - amount;
+    bob := bob + amount;
+  Check:
+    assert alice + bob = 10;   \* no money created or destroyed
+end algorithm; *)
+====
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{Step 1: what is in it}
+  Nothing new compared to lecture 0 --- just put together:
+  \begin{itemize}
+    \item \code{variables} declares three variables, separated by \code{,} and ended by \code{;}
+    \item \code{begin} \dots\ \code{end algorithm;} is the body: what happens, in order.
+    \item \code{Transfer:} and \code{Check:} are \alert{labels}. For now: names for the parts of the algorithm.
+    \item \code{alice := alice - amount;} --- take the old value, subtract, store.
+    \item \code{assert alice + bob = 10;} --- if this is false, TLC stops with an error.
+  \end{itemize}
+  \vspace{0.3em}
+  \begin{keyidea}
+    A spec does not move real money. It is a \emph{model}: just enough variables
+    to ask the question we care about.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Step 1: what TLC says}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.
+  3 distinct states found, 0 states left on queue.        (abridged)
+\end{lstlisting}
+  \begin{center}
+  \begin{tikzpicture}[node distance=16mm]
+    \node[snap] (s0) {alice  = 5\\bob    = 5\\amount = 5\\pc = "Transfer"};
+    \node[snap, right=of s0] (s1) {alice  = 0\\bob    = 10\\amount = 5\\pc = "Check"};
+    \node[snap, right=of s1] (s2) {alice  = 0\\bob    = 10\\amount = 5\\pc = "Done"};
+    \draw[trans] (s0) -- node[above,font=\scriptsize]{Transfer} (s1);
+    \draw[trans] (s1) -- node[above,font=\scriptsize]{Check} (s2);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item Exactly \alert{one} behaviour, three states. The assertion holds.
+    \item As boring as the light switch. Let us make it more realistic.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Step 1: what we learned}
+  \begin{itemize}
+    \item A spec can be \alert{tiny} and still useful: three variables, two labels.
+    \item TLC confirmed one thing: \emph{for this one input}, the total stays 10.
+    \item Question to ask every time: \alert{what did we \emph{not} test?}
+    \begin{itemize}
+      \item What if Alice sends more than she has?
+      \item What if the amount is something else?
+      \item What if two transfers happen at once?
+    \end{itemize}
+  \end{itemize}
+  \begin{tryit}
+    Change \texttt{amount = 5} to \texttt{amount = 7} and run TLC. Does the assertion still hold?
+    Is the result \emph{acceptable} for a bank?
+  \end{tryit}
+\end{frame}
+
+% =====================================================================
+\section{Step 2: check the balance}
+% =====================================================================
+
+\begin{frame}[fragile]{Step 2: what changed}
+  \specfile{Transfer2\_Check.tla}
+\begin{lstlisting}[style=small]
+begin
+  Transfer:
+    if alice >= amount then            (@\color{tlaGreen}\ $\leftarrow$ NEW@)
+      alice := alice - amount;
+      bob := bob + amount;
+    end if;                            (@\color{tlaGreen}\ $\leftarrow$ NEW@)
+  Check:
+    assert alice >= 0;                 (@\color{tlaGreen}\ $\leftarrow$ NEW: no overdraft@)
+    assert alice + bob = 10;
+end algorithm; *)
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{if} \emph{condition} \code{then} \dots\ \code{end if;} --- like in any language.
+    \item An \code{else} branch is optional. Here: if Alice is too poor, nothing happens.
+    \item \code{>=} means $\geq$. The condition is just a TLA+ expression that is true or false.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Step 2: what TLC says, what we learned}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.     (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item Same result, same three states as in step 1.
+    \item \alert{But}: with \code{amount = 5} and \code{alice = 5}, the condition is always true.
+          The ``not enough money'' case was \alert{never} explored.
+  \end{itemize}
+  \begin{pitfall}[A green result can be a weak result]
+    ``No error found'' only speaks about the behaviours TLC could reach.
+    If your model has only one input, you have only tested one input ---
+    exactly like a single unit test.
+  \end{pitfall}
+  \small Wanted: ``try \emph{every} amount''. That is step 3.
+\end{frame}
+
+% =====================================================================
+\section{Step 3: many amounts}
+% =====================================================================
+
+\begin{frame}[fragile]{Step 3: what changed}
+  \specfile{Transfer3\_Amounts.tla}
+\begin{lstlisting}[style=small]
+variables
+  alice = 5,
+  bob = 5,
+  amount \in 1..6;                 (@\color{tlaGreen}\ $\leftarrow$ NEW: any amount from 1 to 6@)
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{1..6} is the set $\{1, 2, 3, 4, 5, 6\}$ (you saw \code{..} in lecture 0).
+    \item \code{x = v} in \code{variables}: ``$x$ starts as $v$''.
+    \item \code{x \in S} in \code{variables}: ``$x$ starts as \alert{some} element of $S$ --- \alert{any} of them''.
+    \item The rest of the algorithm is unchanged.
+  \end{itemize}
+  \begin{keyidea}
+    TLC does not pick one value at random. It tries \alert{all of them},
+    each as a separate starting point.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{Step 3: six initial states, six behaviours}
+  \begin{center}
+  \begin{tikzpicture}[node distance=2mm and 9mm]
+    \node[snap] (i1) {amount = 1};
+    \node[snap, below=of i1] (i2) {amount = 2};
+    \node[snap, below=of i2] (i3) {amount = 3};
+    \node[snap, below=of i3] (i4) {amount = 4};
+    \node[snap, below=of i4] (i5) {amount = 5};
+    \node[snap, below=of i5, draw=tlaOrange, fill=tlaOrange!8] (i6) {amount = 6};
+    \node[snap, right=of i1] (t1) {alice = 4, bob = 6};
+    \node[snap, right=of i2] (t2) {alice = 3, bob = 7};
+    \node[snap, right=of i3] (t3) {alice = 2, bob = 8};
+    \node[snap, right=of i4] (t4) {alice = 1, bob = 9};
+    \node[snap, right=of i5] (t5) {alice = 0, bob = 10};
+    \node[snap, right=of i6, draw=tlaOrange, fill=tlaOrange!8] (t6) {alice = 5, bob = 5};
+    \foreach \k in {1,...,6} { \draw[trans] (i\k) -- (t\k); }
+    \node[right=6mm of t3, text width=5.3cm, font=\small, align=left] {
+      All start with \texttt{alice = 5}, \texttt{bob = 5}.\\[0.5em]
+      Arrows = the \texttt{Transfer} step.\\[0.5em]
+      \textcolor{tlaOrange}{amount = 6}: the \texttt{if} is false, nothing is sent.
+      Now \alert{both} branches of the \texttt{if} are explored.};
+  \end{tikzpicture}
+  \end{center}
+  \small TLC reports: \texttt{Finished computing initial states: 6 distinct states generated.}
+  Then it checks the assertions in all six behaviours. \yes\ No error.
+\end{frame}
+
+\begin{frame}[fragile]{Experiment: what if we forget the check?}
+  \specfile{Transfer3\_NoCheck.tla}\quad (step 3 without the \code{if})
+\begin{lstlisting}[style=small]
+  Transfer:
+    alice := alice - amount;       \* no check any more!
+    bob := bob + amount;
+  Check:
+    assert alice >= 0;
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: The following behavior constitutes a counter-example:
+State 1: <Initial predicate>   alice = 5   bob = 5    amount = 6
+State 2: <Transfer>            alice = -1  bob = 11   amount = 6
+Assertion failed ... alice >= 0                          (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item Five of the six amounts are fine. TLC found the \alert{one} bad input.
+    \item We did not have to guess ``try 6''. We only said ``any of 1..6''.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Step 3: what we learned}
+  \begin{itemize}
+    \item \texttt{x \textbackslash in S} in \texttt{variables} creates \alert{many initial states}.
+    \item TLC explores the behaviours from \alert{every} initial state.
+    \item This is like a parametrised test over \alert{all} inputs in a range --- written in one line.
+    \item Keep ranges \alert{small}: \texttt{1..6} is plenty to hit both ``enough'' and ``not enough''.
+  \end{itemize}
+  \begin{analogy}
+    A unit test asks: ``does it work for 5?''\\
+    A model checker asks: ``is there \emph{any} amount in 1..6 for which it breaks?''
+  \end{analogy}
+\end{frame}
+
+% =====================================================================
+\section{Step 4: from assert to invariant}
+% =====================================================================
+
+\begin{frame}{Two ways to state ``this must be true''}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{\texttt{assert} (inside the algorithm)}
+    \begin{itemize}
+      \item checked \alert{once}, when execution reaches that line
+      \item says nothing about the states in between
+      \item mixes the algorithm and the check
+    \end{itemize}
+    \column{0.48\textwidth}
+    \textbf{Invariant (outside, in the \texttt{.cfg})}
+    \begin{itemize}
+      \item checked in \alert{every} reachable state
+      \item even in the middle of the algorithm
+      \item keeps ``what happens'' separate from ``what must hold''
+    \end{itemize}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{analogy}
+    An \texttt{assert} is a ticket check at the exit door.
+    An invariant is a smoke detector: it watches \emph{all the time}.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{Step 4: what changed}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \specfile{Transfer4\_Invariant.tla}
+\begin{lstlisting}[style=small]
+begin
+  Transfer:
+    if alice >= amount then
+      alice := alice - amount;
+      bob := bob + amount;
+    end if;
+end algorithm; *)
+\* BEGIN TRANSLATION ...
+\* END TRANSLATION
+
+NoOverdrafts ==
+  /\ alice >= 0
+  /\ bob >= 0
+
+TotalMoney == alice + bob = 10
+\end{lstlisting}
+    \column{0.42\textwidth}
+    \specfile{Transfer4\_Invariant.cfg}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+INVARIANT NoOverdrafts
+INVARIANT TotalMoney
+\end{lstlisting}
+    \begin{itemize}\small
+      \item The \code{Check:} label and its \code{assert}s are gone.
+      \item \code{Name == expr} gives an expression a name (lecture 3).
+      \item Put it \alert{after} \code{END TRANSLATION}: it uses the variables.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Step 4: what TLC says}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.     (abridged)
+\end{lstlisting}
+  TLC now checks \texttt{NoOverdrafts} and \texttt{TotalMoney} in \alert{every} state:
+  \begin{center}
+  \begin{tikzpicture}[node distance=5mm and 20mm]
+    \node[snap] (a) {alice = 5, bob = 5\\amount = 3\\pc = "Transfer"};
+    \node[snap, right=of a] (b) {alice = 2, bob = 8\\amount = 3\\pc = "Done"};
+    \draw[trans] (a) -- node[above,font=\scriptsize]{Transfer} (b);
+    \node[below=1mm of a, font=\small] {\yes\ both invariants};
+    \node[below=1mm of b, font=\small] {\yes\ both invariants};
+  \end{tikzpicture}
+  \end{center}
+  \small (one of the six behaviours shown; the others look the same with other numbers)
+  \begin{keyidea}
+    Same answer as step 3 --- but now the checks also cover states \emph{in the middle}
+    of the algorithm. Step 5 shows why that matters.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{Step 4: what we learned}
+  \begin{itemize}
+    \item An invariant is a \alert{named expression} over the variables.
+    \item It goes into the \texttt{.cfg} file as \texttt{INVARIANT Name}.
+    \item TLC evaluates it in every reachable state; the first state where it is \texttt{FALSE} ends the run with an error trace.
+    \item Prefer invariants for things that must \alert{always} hold.
+          Use \texttt{assert} for things that only make sense at \alert{one point}.
+  \end{itemize}
+  \begin{tryit}
+    Remove the \texttt{if} from \texttt{Transfer4\_Invariant.tla} (keep the two assignments).
+    Which invariant fails? In which state?
+  \end{tryit}
+\end{frame}
+
+% =====================================================================
+\section{Step 5: two steps, money in flight}
+% =====================================================================
+
+\begin{frame}{Real transfers are not one step}
+  \begin{columns}[c]
+    \column{0.5\textwidth}
+    In reality, Alice's bank and Bob's bank are \alert{different computers}.
+    \begin{enumerate}
+      \item Alice's bank takes the money out.
+      \item A message travels to Bob's bank.
+      \item Bob's bank puts the money in.
+    \end{enumerate}
+    Between 1 and 3, other things can happen.
+    \column{0.45\textwidth}
+    \centering
+    \begin{tikzpicture}[node distance=7mm]
+      \node[snap] (s0) {alice = 5, bob = 5};
+      \node[snap, below=of s0, draw=tlaOrange, fill=tlaOrange!8] (s1) {alice = 2, bob = 5\\\textit{3 CHF in flight}};
+      \node[snap, below=of s1] (s2) {alice = 2, bob = 8};
+      \draw[trans] (s0) -- node[right,font=\scriptsize]{withdraw} (s1);
+      \draw[trans] (s1) -- node[right,font=\scriptsize]{deposit} (s2);
+    \end{tikzpicture}
+  \end{columns}
+  \begin{keyidea}
+    In PlusCal, the \alert{labels} decide what happens in one step.
+    To model ``two steps'', we use two labels.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Labels: what one step is}
+  \begin{itemize}
+    \item A \textbf{step} = everything from one label up to the next label.
+    \item TLC executes a step \alert{all at once}: nobody can observe a state ``half-way''.
+    \item New states (and invariant checks) only appear \alert{between} steps.
+  \end{itemize}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=small]
+  Transfer:
+    alice := alice - amount;
+    bob := bob + amount;
+\end{lstlisting}
+    \centering\small one step: no in-between state
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=small]
+  Withdraw:
+    alice := alice - amount;
+  Deposit:
+    bob := bob + amount;
+\end{lstlisting}
+    \centering\small two steps: an in-between state
+  \end{columns}
+  \vspace{0.3em}
+  \begin{analogy}
+    A label is like a ``save point'' in a video game: the world is only photographed there.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{Step 5: what changed}
+  \specfile{Transfer5\_TwoSteps.tla}
+\begin{lstlisting}[style=small]
+begin
+  Withdraw:
+    if alice >= amount then
+      alice := alice - amount;
+      Deposit:                     (@\color{tlaGreen}\ $\leftarrow$ NEW: a second label = a second step@)
+        bob := bob + amount;
+    end if;
+end algorithm; *)
+\end{lstlisting}
+  \begin{itemize}
+    \item A label may also stand \alert{inside} an \code{if}.
+    \item Step \code{Withdraw}: the check and taking the money out.
+    \item Step \code{Deposit}: putting the money in (only reached if the check was true).
+    \item The \code{.cfg} is unchanged: \code{INVARIANT NoOverdrafts} and \code{INVARIANT TotalMoney}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Step 5: what TLC says}
+\begin{lstlisting}[style=tlc]
+Error: Invariant TotalMoney is violated.
+State 1: <Initial predicate>   alice = 5   bob = 5   amount = 2
+State 2: <Withdraw>            alice = 3   bob = 5   amount = 2   (abridged)
+\end{lstlisting}
+  \small (one possible trace --- TLC may report a different \texttt{amount})
+  \begin{center}
+  \begin{tikzpicture}[node distance=20mm]
+    \node[snap] (s0) {alice = 5\\bob = 5\\pc = "Withdraw"};
+    \node[badsnap, right=of s0] (s1) {alice = 3\\bob = 5\\pc = "Deposit"};
+    \node[snap, right=of s1, draw=tlaGray, fill=white, text=tlaGray] (s2) {alice = 3\\bob = 7\\pc = "Done"};
+    \draw[trans] (s0) -- node[above,font=\scriptsize]{Withdraw} (s1);
+    \draw[trans, dashed] (s1) -- node[above,font=\scriptsize]{Deposit} (s2);
+    \node[below=1mm of s1, font=\small, text=tlaRed] {$3 + 5 = 8 \neq 10$};
+    \node[below=1mm of s2, font=\scriptsize, text=tlaGray] {never reached by TLC};
+  \end{tikzpicture}
+  \end{center}
+  \small TLC stops at the \alert{first} bad state. The money is not lost --- it is \emph{in flight}.
+\end{frame}
+
+\begin{frame}{Step 5: is the spec wrong, or the property?}
+  The algorithm does what a real bank does. The \alert{property} was too strict.
+  \vspace{0.3em}
+  \begin{center}\small
+  \begin{tabular}{lll}
+    \toprule
+    Candidate property & Where to check & Holds? \\
+    \midrule
+    \texttt{alice + bob = 10}  & every state & \no\ fails while money is in flight \\
+    \texttt{alice + bob <= 10} & every state & \yes\ money is never \emph{created} \\
+    \texttt{alice + bob = 10}  & at the end (\texttt{assert}) & \yes\ money is not \emph{lost} \\
+    \texttt{alice >= 0 /\textbackslash\ bob >= 0} & every state & \yes\ no overdraft \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{keyidea}
+    Writing the \emph{right} property is half the work.
+    A failing check can mean ``bug in the design'' \alert{or} ``my expectation was too naive''.
+    Both are worth knowing!
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Step 5, fixed: the right properties}
+  \specfile{Transfer5\_RightProperty.tla}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=small]
+  Withdraw:
+    if alice >= amount then
+      alice := alice - amount;
+      Deposit:
+        bob := bob + amount;
+    end if;
+  Check:
+    assert alice + bob = 10;
+end algorithm; *)
+...
+NoMoneyCreated == alice + bob <= 10
+\end{lstlisting}
+    \column{0.42\textwidth}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+INVARIANT NoOverdrafts
+INVARIANT NoMoneyCreated
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+No error has been found. (abridged)
+\end{lstlisting}
+  \begin{pitfall}[A label rule]
+    If an \texttt{if} contains a label inside, the statement \alert{after} the \texttt{if}
+    must have a label too. That is why we need \texttt{Check:} here.
+  \end{pitfall}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Step 5: what we learned}
+  \begin{itemize}
+    \item \textbf{Labels = steps.} Everything between two labels happens at once.
+    \item More labels = more in-between states = more things that can be observed.
+    \item An invariant is checked in those in-between states too --- this is where
+          it is stronger than an \texttt{assert}.
+    \item Sometimes the right reaction to an error is to \alert{fix the property}, not the algorithm.
+    \item First label rules:
+    \begin{itemize}
+      \item the first statement after \texttt{begin} needs a label;
+      \item after an \texttt{if} that contains a label, the next statement needs a label.
+    \end{itemize}
+  \end{itemize}
+  \small (all label rules in lecture 2)
+\end{frame}
+
+% =====================================================================
+\section{Step 6: two transfers at once}
+% =====================================================================
+
+\begin{frame}{The story continues}
+  Alice pays Bob twice, from two devices, at almost the same moment:
+  \begin{itemize}
+    \item her phone sends 3 CHF (for lunch),
+    \item her laptop sends 4 CHF (for the cinema).
+  \end{itemize}
+  Each transfer \alert{alone} is fine: $3 \le 5$ and $4 \le 5$. Together they are not: $3 + 4 > 5$.
+  \vspace{0.3em}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{What we want:} the bank refuses the second one.
+    \column{0.48\textwidth}
+    \textbf{To model this we need:} two pieces of code that run \alert{at the same time}.
+  \end{columns}
+  \vspace{0.3em}
+  \begin{keyidea}
+    In PlusCal, ``code that runs at the same time as other code'' is a \alert{process}.
+    Today: just enough to use it. Lecture 5 covers processes in depth.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Step 6: what changed}
+  \specfile{Transfer6\_Race.tla}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=tiny]
+variables
+  alice = 5,
+  bob = 5;
+
+process Wire \in 1..2
+  variables amount \in 1..5;
+begin
+  CheckFunds:
+    if alice >= amount then
+      Withdraw:
+        alice := alice - amount;
+      Deposit:
+        bob := bob + amount;
+    end if;
+end process;
+end algorithm; *)
+\end{lstlisting}
+    \column{0.43\textwidth}
+    \small
+    \begin{itemize}
+      \item \code{process Wire \in 1..2} \dots\ \code{end process;}\\ two copies, numbered 1 and 2.
+      \item \code{variables amount \in 1..5;} --- each copy has its \alert{own} amount, any of 1..5.
+      \item \code{alice}, \code{bob} are shared.
+      \item Now the check is its own step: in reality, reading a balance and writing it are two operations.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{How TLC runs two processes}
+  \begin{itemize}
+    \item In every state, TLC asks: ``which process could take its next step?''
+    \item It tries \alert{each} possibility: process 1 first, \emph{and} process 2 first.
+    \item So it explores \alert{every interleaving} of the steps of both processes.
+  \end{itemize}
+  \begin{center}
+  \begin{tikzpicture}[font=\footnotesize, x=3.3cm, y=0.75cm]
+    \node[snap] (s) at (0,0) {start};
+    \node[snap] (a) at (1, 1) {1 does CheckFunds};
+    \node[snap] (b) at (1,-1) {2 does CheckFunds};
+    \node[snap] (aa) at (2, 1.5) {1 does Withdraw};
+    \node[snap] (ab) at (2, 0.5) {2 does CheckFunds};
+    \node[snap] (ba) at (2,-0.5) {1 does CheckFunds};
+    \node[snap] (bb) at (2,-1.5) {2 does Withdraw};
+    \draw[trans] (s) -- (a); \draw[trans] (s) -- (b);
+    \draw[trans] (a) -- (aa); \draw[trans] (a) -- (ab);
+    \draw[trans] (b) -- (ba); \draw[trans] (b) -- (bb);
+    \foreach \n in {aa,ab,ba,bb} { \node[right=2mm of \n] {\dots}; }
+  \end{tikzpicture}
+  \end{center}
+  \small Plus: every combination of the two amounts ($5 \times 5 = 25$ initial states).
+\end{frame}
+
+\begin{frame}[fragile]{Step 6: what TLC says}
+\begin{lstlisting}[style=tlc]
+Error: Invariant NoOverdrafts is violated.
+State 1: <Initial predicate>  alice = 5   amount = <<3, 4>>
+                              pc = <<"CheckFunds", "CheckFunds">>
+State 2: <CheckFunds>          pc = <<"Withdraw", "CheckFunds">>
+State 3: <CheckFunds>          pc = <<"Withdraw", "Withdraw">>
+State 4: <Withdraw>            alice = 2
+                              pc = <<"Deposit", "Withdraw">>
+State 5: <Withdraw>            alice = -2                     (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{amount = <<3, 4>>}: process 1 has amount 3, process 2 has amount 4.
+    \item \code{pc = <<"Withdraw", "CheckFunds">>}: process 1 is about to withdraw, process 2 is still at its check.
+          Compare \code{pc} between states to see \alert{which} process moved.
+    \item TLC picked \emph{some} pair of amounts whose sum exceeds 5; yours may differ.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Step 6: walking through the trace}
+  \begin{center}
+  \begin{tikzpicture}[node distance=3mm and 4mm]
+    \node[snap] (s1) {alice = 5\\[1pt]1: CheckFunds\\2: CheckFunds};
+    \node[snap, right=of s1] (s2) {alice = 5\\[1pt]1: Withdraw\\2: CheckFunds};
+    \node[snap, right=of s2] (s3) {alice = 5\\[1pt]1: Withdraw\\2: Withdraw};
+    \node[snap, right=of s3] (s4) {alice = 2\\[1pt]1: Deposit\\2: Withdraw};
+    \node[badsnap, right=of s4] (s5) {alice = -2\\[1pt]1: Deposit\\2: Deposit};
+    \draw[trans] (s1) -- (s2); \draw[trans] (s2) -- (s3);
+    \draw[trans] (s3) -- (s4); \draw[trans] (s4) -- (s5);
+    \node[below=2mm of s2, text width=2.6cm, font=\scriptsize, align=center] {1 checks:\\ $5 \ge 3$ \yes};
+    \node[below=2mm of s3, text width=2.6cm, font=\scriptsize, align=center] {2 checks:\\ $5 \ge 4$ \yes\\ (1 has not withdrawn yet!)};
+    \node[below=2mm of s4, text width=2.6cm, font=\scriptsize, align=center] {1 withdraws 3};
+    \node[below=2mm of s5, text width=2.6cm, font=\scriptsize, align=center, text=tlaRed] {2 withdraws 4\\ overdraft!};
+  \end{tikzpicture}
+  \end{center}
+  \begin{keyidea}
+    Process 2 made its decision on a balance that was \alert{already outdated}
+    when it acted. Each step was correct; the \emph{interleaving} was not.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{Check-then-act: a bug you will meet again}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{The pattern}
+    \begin{enumerate}
+      \item \emph{check} a condition (``is there enough money?'')
+      \item \dots\ someone else changes the world \dots
+      \item \emph{act} as if the check were still true
+    \end{enumerate}
+    \column{0.45\textwidth}
+    \textbf{Where it shows up}
+    \begin{itemize}
+      \item last concert ticket sold twice
+      \item ``file does not exist'' $\to$ create it
+      \item stock check in a web shop
+      \item lecture 0: the shared bank account
+    \end{itemize}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{analogy}
+    You look at the fridge: one yoghurt left, great. You go wash a spoon.
+    Your flatmate eats the yoghurt. You come back with a spoon \dots
+  \end{analogy}
+\end{frame}
+
+\begin{frame}{Step 6: what we learned}
+  \begin{itemize}
+    \item A \texttt{process} is a piece of the algorithm that runs \alert{concurrently} with others.
+    \item \texttt{process Wire \textbackslash in 1..2} creates two copies; each has its own local \texttt{variables}.
+    \item TLC tries \alert{all interleavings} of the processes' steps --- the ``rare orderings'' from lecture 0.
+    \item In the trace, \texttt{amount} and \texttt{pc} have one entry per process: \texttt{<{}<3, 4>{}>}.
+    \item Steps 1--5 never had this bug, because there was only one transfer.
+  \end{itemize}
+  \begin{pitfall}[Remember]
+    A design that is correct for one user can be wrong for two.
+    Always ask: \emph{what if this happens twice, at the same time?}
+  \end{pitfall}
+\end{frame}
+
+% =====================================================================
+\section{Step 7: the fix}
+% =====================================================================
+
+\begin{frame}[fragile]{Step 7: what changed}
+  \specfile{Transfer7\_Atomic.tla}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=small]
+process Wire \in 1..2
+  variables amount \in 1..5;
+begin
+  CheckAndWithdraw:
+    if alice >= amount then
+      alice := alice - amount;
+      Deposit:
+        bob := bob + amount;
+    end if;
+end process;
+\end{lstlisting}
+    \column{0.42\textwidth}
+    \begin{itemize}
+      \item We removed the label \code{Withdraw:}.
+      \item Check and withdraw are now \alert{one step}: no other process can run in between.
+      \item Such a step is called \alert{atomic} (``indivisible'').
+    \end{itemize}
+  \end{columns}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.     (abridged)
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Step 7: why it works now}
+  \begin{center}
+  \begin{tikzpicture}[node distance=3mm and 6mm]
+    \node[snap] (s1) {alice = 5\\[1pt]1: CheckAndWithdraw\\2: CheckAndWithdraw};
+    \node[snap, right=of s1] (s2) {alice = 2\\[1pt]1: Deposit\\2: CheckAndWithdraw};
+    \node[snap, right=of s2] (s3) {alice = 2\\[1pt]1: Deposit\\2: Done};
+    \draw[trans] (s1) -- (s2); \draw[trans] (s2) -- (s3);
+    \node[below=2mm of s2, text width=3.4cm, font=\scriptsize, align=center] {1 checks \emph{and} withdraws 3};
+    \node[below=2mm of s3, text width=3.4cm, font=\scriptsize, align=center] {2 checks $2 \ge 4$: \no\\ nothing withdrawn};
+  \end{tikzpicture}
+  \end{center}
+  \small (same amounts as before: 3 and 4; process 1 then eventually deposits 3 to Bob)
+  \begin{itemize}
+    \item The second check sees the \alert{current} balance: it cannot be outdated.
+    \item Note: this is exactly the shape of step 5! There it was correct ``by luck'',
+          because nobody else was around.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Labels are design decisions}
+  \begin{itemize}
+    \item Putting two statements under one label is a \alert{promise}:
+          ``the real system can do this in one indivisible action''.
+    \item TLC believes your promise. You must make it true in the implementation, e.g.\ with
+    \begin{itemize}
+      \item a database transaction,
+      \item a lock around ``read balance + write balance'',
+      \item an atomic ``decrement if at least \emph{x}'' operation.
+    \end{itemize}
+    \item Too few labels: you hide real bugs. Too many labels: more states, slower checking.
+  \end{itemize}
+  \begin{keyidea}
+    Rule of thumb: \alert{one label per operation that is atomic in reality}
+    (one database call, one message, one hardware instruction).
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{A teaser: ``eventually Bob gets the money''}
+  Our third wish from the story is still unchecked:
+  \begin{center}
+    \emph{If Alice's money is withdrawn, then \alert{eventually} Bob receives it.}
+  \end{center}
+  \begin{itemize}
+    \item This is not an invariant: it is not about \emph{one} state, but about the \alert{future}.
+    \item Surprise: our spec does \alert{not} guarantee it! Nothing forces the
+          \texttt{Deposit} step to ever happen --- a process may simply stop (``crash'').
+    \item Properties of the form ``something good \alert{eventually} happens'' are
+          called \textbf{liveness} properties.
+  \end{itemize}
+  \begin{keyidea}
+    Invariants say ``nothing bad ever happens''. Liveness says ``something good eventually happens''.
+    We check liveness in lecture 6.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{The whole journey}
+  \small
+  \begin{center}
+  \begin{tabular}{clll}
+    \toprule
+    Step & Change & TLC says & Lesson \\
+    \midrule
+    1 & fixed transfer & \yes & a spec can be tiny \\
+    2 & \texttt{if} & \yes & but one input = one test \\
+    3 & \texttt{amount \textbackslash in 1..6} & \yes\ (without \texttt{if}: \no) & all inputs at once \\
+    4 & invariants in \texttt{.cfg} & \yes & check every state \\
+    5 & two labels & \no\ \texttt{TotalMoney} & fix the \emph{property} \\
+    6 & two processes & \no\ \texttt{NoOverdrafts} & interleavings: race \\
+    7 & one atomic step & \yes & labels are promises \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{keyidea}
+    We never wrote ``try amount 6'' or ``try this ordering''. We described
+    what \emph{can} happen; TLC found what \emph{goes wrong}.
+  \end{keyidea}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Recap}
+  \begin{recap}
+    \begin{itemize}
+      \item \texttt{if \dots\ then \dots\ end if;} --- conditions, as in any language.
+      \item \texttt{x \textbackslash in S} in \texttt{variables} $\Rightarrow$ one initial state per element; TLC tries them all.
+      \item Invariant = named expression, listed in the \texttt{.cfg}, checked in \alert{every} state.
+            \texttt{assert} = checked at one point.
+      \item A \textbf{step} = everything between two labels; it happens atomically.
+      \item \texttt{process} = concurrently running code; TLC tries all interleavings.
+      \item Check-then-act in two steps is a race; fix by making it one atomic step.
+      \item ``Eventually \dots'' is a liveness property (lecture 6).
+    \end{itemize}
+  \end{recap}
+\end{frame}
+
+\begin{frame}{Exercises (1/2)}
+  \begin{tryit}[Exercise 1 --- bigger range]
+    In \texttt{Transfer3\_NoCheck.tla}, change the range to \texttt{1..20}.
+    How many initial states are there now? For how many of them does the assertion fail?
+    Does TLC report all of them?
+  \end{tryit}
+  \begin{tryit}[Exercise 2 --- invariant instead of assert]
+    Remove the \texttt{if} from \texttt{Transfer4\_Invariant.tla}. Which invariant fails, and
+    in which state of the trace? Compare with \texttt{Transfer3\_NoCheck.tla}.
+  \end{tryit}
+  \begin{tryit}[Exercise 3 --- where is the money?]
+    In \texttt{Transfer5\_TwoSteps.tla}, replace \texttt{TotalMoney} by
+    \texttt{alice + bob >= 5}. Does it hold? Is it a good property? Why (not)?
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Exercises (2/2)}
+  \begin{tryit}[Exercise 4 --- harmless amounts]
+    In \texttt{Transfer6\_Race.tla}, change the range of \texttt{amount} to \texttt{1..2}.
+    Does TLC still find the race? Explain with the numbers.
+  \end{tryit}
+  \begin{tryit}[Exercise 5 --- three transfers]
+    In \texttt{Transfer7\_Atomic.tla}, change \texttt{1..2} to \texttt{1..3} (three transfers).
+    Is the fix still correct? Then add the label \texttt{Withdraw:} back
+    (as in step 6). How low can Alice's balance go now? Think first, then
+    test your answer with an invariant.
+  \end{tryit}
+  \begin{tryit}[Exercise 6 --- a bank fee (harder)]
+    In \texttt{Transfer7\_Atomic.tla}, the bank now keeps a fee of 1 CHF per transfer:
+    Alice pays \texttt{amount + 1}, Bob receives \texttt{amount}. Add a variable \texttt{bank = 0}
+    for the fees. Which condition in the \texttt{if} must change? Which invariant must change?
+    Make TLC pass.
+  \end{tryit}
+\end{frame}
+
+\end{document}

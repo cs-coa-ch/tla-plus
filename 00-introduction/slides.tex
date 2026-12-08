@@ -1,0 +1,488 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../common/preamble.tex}
+
+\title{Lecture 0: Why Model Your Design?}
+\subtitle{TLA+ and PlusCal --- a slow, practical introduction}
+\date{}
+\author{}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{frame}{What this course is (and is not)}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{We will}
+    \begin{itemize}
+      \item describe \alert{designs}, not code
+      \item let a tool check \alert{every} possible run
+      \item read error traces like a detective
+      \item go slowly: one new idea at a time
+      \item use many small, everyday examples
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{We will not (yet)}
+    \begin{itemize}
+      \item prove theorems by hand
+      \item study the logic behind TLA+ in depth
+      \item model huge systems
+    \end{itemize}
+    \vspace{1em}
+    \begin{keyidea}
+      If you can write pseudocode, you can write PlusCal.
+    \end{keyidea}
+  \end{columns}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{The road map}
+  \small
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{Part I --- Fundamentals}
+    \begin{enumerate}
+      \setcounter{enumi}{-1}
+      \item Why model your design? \emph{(today)}
+      \item A first example: a bank transfer
+      \item PlusCal: variables, values, control flow
+      \item Operators and functions
+      \item Constants, models and imports
+      \item Concurrency
+      \item Temporal logic: ``eventually''
+    \end{enumerate}
+    \column{0.5\textwidth}
+    \textbf{Part II --- Applying TLA+}
+    \begin{enumerate}
+      \setcounter{enumi}{6}
+      \item Algorithms
+      \item Data structures
+      \item State machines
+      \item Business logic
+      \item MapReduce
+    \end{enumerate}
+    \textbf{Appendices}
+    \begin{itemize}
+      \item[A] Just enough math
+      \item[B] Writing your own helper module
+      \item[C] From PlusCal to TLA+
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{A bug that tests do not find}
+% =====================================================================
+
+\begin{frame}[fragile]{A story: the shared bank account}
+  Alice and Bob share an account with \alert{100 CHF}. Both want to withdraw 80 CHF at the same time.
+  \vspace{0.5em}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+\begin{lstlisting}[language={}]
+withdraw(amount):
+  b = read_balance()
+  if b >= amount:
+    write_balance(b - amount)
+    hand_out_cash(amount)
+\end{lstlisting}
+    \column{0.5\textwidth}
+    \begin{itemize}
+      \item The code looks correct.
+      \item Every unit test passes.
+      \item Every manual test passes.
+    \end{itemize}
+    \pause
+    \begin{pitfall}[But\dots]
+      Both read \texttt{b = 100} \emph{before} either one writes.
+      Both get 80 CHF. The bank lost 60 CHF.
+    \end{pitfall}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Why did the tests miss it?}
+  \begin{center}
+  \begin{tikzpicture}[node distance=4mm]
+    \node[snap] (a1) {Alice: read 100};
+    \node[snap, below=of a1] (b1) {Bob: read 100};
+    \node[snap, below=of b1] (a2) {Alice: write 20};
+    \node[badsnap, below=of a2] (b2) {Bob: write 20};
+    \draw[trans] (a1) -- (b1); \draw[trans] (b1) -- (a2); \draw[trans] (a2) -- (b2);
+    \node[right=2.2cm of a1, text width=6cm, font=\small] (t) {
+      The bug only shows up for \alert{one particular ordering} of steps.};
+    \node[below=4mm of t, text width=6cm, font=\small] {
+      A test runs \alert{one} ordering --- usually the ``nice'' one.\\[0.5em]
+      Re-running the test 1000 times does not help much:\\
+      the scheduler almost always picks the same ordering.};
+  \end{tikzpicture}
+  \end{center}
+  \begin{keyidea}
+    Concurrency bugs and design bugs live in \emph{rare orderings} and \emph{rare inputs}.
+    We need a tool that tries \alert{all} of them.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{How many orderings are there?}
+  Each person performs a fixed sequence of steps. How many ways to interleave them?
+  \vspace{0.5em}
+  \begin{center}
+  \begin{tabular}{lcr}
+    \toprule
+    People & Steps each & Possible orderings \\
+    \midrule
+    2 & 2 & 6 \\
+    2 & 3 & 20 \\
+    3 & 3 & 1\,680 \\
+    4 & 3 & 369\,600 \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item Nobody writes 369\,600 test cases.
+    \item A \alert{model checker} enumerates them for us, mechanically.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{States and behaviours}
+% =====================================================================
+
+\begin{frame}{The two words you need today: \emph{state} and \emph{behaviour}}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{State} = a snapshot of all variables.
+    \begin{itemize}
+      \item Light switch: \texttt{light = "off"}
+      \item Bank: \texttt{balance = 100}
+      \item Traffic light: \texttt{colour = "red"}
+    \end{itemize}
+    \column{0.48\textwidth}
+    \textbf{Behaviour} = a sequence of states, one step at a time.\par
+    \centering
+    \begin{tikzpicture}[node distance=3mm]
+      \node[snap] (s0) {light = "off"};
+      \node[snap, below=of s0] (s1) {light = "on"};
+      \node[snap, below=of s1] (s2) {light = "off"};
+      \draw[trans] (s0) -- (s1); \draw[trans] (s1) -- (s2);
+    \end{tikzpicture}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{analogy}
+    A state is a \emph{photo}. A behaviour is a \emph{film strip} made of photos.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}{A system = all the film strips it can produce}
+  A traffic light that can also \alert{blink} (when it is broken):
+  \begin{center}
+  \begin{tikzpicture}[->,>={Latex[length=2mm]},node distance=1.6cm,thick,
+      every state/.style={draw=tlaBlue,fill=tlaBlue!6,minimum size=9mm,inner sep=1pt,font=\scriptsize}]
+    \node[state] (r) {red};
+    \node[state, right=of r] (g) {green};
+    \node[state, right=of g] (y) {yellow};
+    \node[state, below=0.5cm of g, draw=tlaRed, fill=tlaRed!8] (b) {blinking};
+    \path (r) edge (g) (g) edge (y) (y) edge[bend right=35] (r);
+    \path (r) edge[tlaRed] (b) (g) edge[tlaRed] (b) (y) edge[tlaRed] (b);
+  \end{tikzpicture}
+  \end{center}
+  \small
+  Some behaviours: \texttt{red $\to$ green $\to$ yellow $\to$ red $\to$ \dots}\quad
+  \texttt{red $\to$ blinking}\quad \texttt{red $\to$ green $\to$ blinking}
+  \begin{keyidea}
+    A model checker visits \alert{every reachable state} and checks that nothing bad happens there.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{``Nothing bad ever happens'' --- an \emph{invariant}}
+  An \textbf{invariant} is a statement that must be true in \alert{every} reachable state.
+  \vspace{0.5em}
+  \begin{center}
+  \begin{tabular}{ll}
+    \toprule
+    System & Invariant (in plain words) \\
+    \midrule
+    Bank account     & the balance is never negative \\
+    Traffic light    & two crossing directions are never both green \\
+    Lift / elevator  & the doors are never open while moving \\
+    Cinema booking   & a seat is never sold twice \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{tryit}
+    Think of a system you work with. Write down two invariants for it in plain language.
+  \end{tryit}
+\end{frame}
+
+% =====================================================================
+\section{TLA+ and PlusCal}
+% =====================================================================
+
+\begin{frame}{Two languages, one tool chain}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{TLA+}
+    \begin{itemize}
+      \item a language based on simple math (sets, logic)
+      \item very expressive, a bit unusual to read at first
+      \item created by Leslie Lamport
+    \end{itemize}
+    \column{0.48\textwidth}
+    \textbf{PlusCal}
+    \begin{itemize}
+      \item looks like pseudocode: \texttt{if}, \texttt{while}, \texttt{:=}
+      \item lives \emph{inside} a TLA+ file, in a comment
+      \item is \alert{translated} into TLA+ automatically
+    \end{itemize}
+  \end{columns}
+  \vspace{1em}
+  \begin{center}
+  \begin{tikzpicture}[node distance=1.2cm, box/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners,minimum height=8mm,align=center,font=\small}]
+    \node[box] (p) {PlusCal\\(you write)};
+    \node[box, right=of p] (t) {TLA+\\(generated)};
+    \node[box, right=of t] (c) {TLC\\model checker};
+    \node[box, right=of c, draw=tlaGreen, fill=tlaGreen!8] (r) {OK\\or error trace};
+    \draw[trans] (p) -- node[above,font=\scriptsize]{translate} (t);
+    \draw[trans] (t) -- node[above,font=\scriptsize]{check} (c);
+    \draw[trans] (c) -- (r);
+  \end{tikzpicture}
+  \end{center}
+  We start with \alert{PlusCal} and only write raw TLA+ for the small parts
+  where it is easier (definitions, properties).
+\end{frame}
+
+\begin{frame}{What TLA+ is \emph{not}}
+  \begin{itemize}
+    \item \no\ not a programming language --- a spec is never ``run in production''
+    \item \no\ not a code generator --- you still write the real code yourself
+    \item \no\ not a replacement for tests --- it checks the \emph{design}, tests check the \emph{code}
+    \item \yes\ a way to find design bugs \alert{before} writing a single line of code
+    \item \yes\ precise documentation of how a system is supposed to work
+  \end{itemize}
+  \vspace{0.5em}
+  \small
+  Used in industry for e.g.\ storage and database replication protocols
+  (Amazon Web Services, Microsoft Azure Cosmos DB, MongoDB, Elasticsearch, \dots).
+\end{frame}
+
+\begin{frame}{Setting up your tools}
+  \begin{enumerate}
+    \item Install Java (version 11 or newer).
+    \item Choose \emph{one} editor:
+    \begin{itemize}
+      \item \textbf{VS Code} + the extension \texttt{TLA+} (\texttt{tlaplus.vscode-ide}) \hfill \emph{recommended}
+      \item the \textbf{TLA+ Toolbox} (stand-alone IDE)
+      \item command line with \texttt{tla2tools.jar}
+    \end{itemize}
+    \item Open the folder \texttt{00-introduction/specs} of this course.
+  \end{enumerate}
+  \begin{tryit}[Command line, for the curious]
+    \footnotesize
+    \texttt{java -cp tla2tools.jar pcal.trans LightSwitch.tla}\quad (translate PlusCal)\\
+    \texttt{java -cp tla2tools.jar tlc2.TLC LightSwitch}\quad\quad\ \ (model-check)
+  \end{tryit}
+\end{frame}
+
+% =====================================================================
+\section{Our first spec: a light switch}
+% =====================================================================
+
+\begin{frame}[fragile]{The whole file}
+  \specfile{LightSwitch.tla}
+\begin{lstlisting}[style=tiny]
+---- MODULE LightSwitch ----
+EXTENDS Integers
+
+(*--algorithm light_switch
+variables
+  light = "off",
+  presses = 0;
+begin
+  Press:
+    while presses < 3 do
+      if light = "off" then light := "on";
+      else                  light := "off";
+      end if;
+      presses := presses + 1;
+    end while;
+end algorithm; *)
+====
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{Line by line (1/2): the frame around it}
+\begin{lstlisting}
+---- MODULE LightSwitch ----
+EXTENDS Integers
+...
+====
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{MODULE LightSwitch}: the name \alert{must} match the file name \texttt{LightSwitch.tla}.
+    \item \code{EXTENDS Integers}: import numbers and \code{+}, \code{-}, \code{<}, \code{..}
+    \item \code{====}: end of the module. Everything after it is ignored.
+  \end{itemize}
+  \begin{analogy}
+    \texttt{EXTENDS} is like \texttt{import} in Python or \texttt{\#include} in C.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{Line by line (2/2): the algorithm}
+\begin{lstlisting}[style=tiny]
+(*--algorithm light_switch          (@\color{tlaGray}\ $\leftarrow$ starts the PlusCal part (inside a comment!)@)
+variables light = "off", presses = 0;   (@\color{tlaGray}\ $\leftarrow$ initial values@)
+begin
+  Press:                            (@\color{tlaGray}\ $\leftarrow$ a label (more on this later)@)
+    while presses < 3 do
+      if light = "off" then light := "on";   (@\color{tlaGray}\ $\leftarrow$ \texttt{:=} assigns@)
+      else                  light := "off";
+      end if;
+      presses := presses + 1;
+    end while;
+end algorithm; *)
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{=} in \code{variables} gives the \emph{initial} value.
+    \item \code{:=} changes a variable later; \code{=} elsewhere \alert{compares} (like \texttt{==} in C).
+    \item Every statement ends with \code{;}
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Translating: the computer writes TLA+ for us}
+  After translation, the file grows a block like this (abridged):
+\begin{lstlisting}[style=tiny]
+\* BEGIN TRANSLATION
+VARIABLES light, presses, pc
+vars == << light, presses, pc >>
+Init == /\ light = "off"
+        /\ presses = 0
+        /\ pc = "Press"
+Press == /\ pc = "Press"
+         /\ IF presses < 3
+               THEN ... light' = ... presses' = presses + 1 ...
+               ELSE /\ pc' = "Done" ...
+...
+Spec == Init /\ [][Next]_vars
+\* END TRANSLATION
+\end{lstlisting}
+  \small\faKey\ You do \alert{not} need to read this yet. Just notice: the result is called \texttt{Spec}.
+  Appendix~C explains it line by line.
+\end{frame}
+
+\begin{frame}[fragile]{Telling TLC what to check: the model}
+  TLC needs to know \alert{what to run} and \alert{what to check}. We add a property to the spec:
+\begin{lstlisting}
+TypeOK ==
+  /\ light \in {"on", "off"}
+  /\ presses \in 0..3
+\end{lstlisting}
+  \vspace{-0.5em}and a configuration file \specfile{LightSwitch.cfg}:
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+INVARIANT TypeOK
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{/\ } means ``and'' (read it as a bullet list: \emph{all} of these hold).
+    \item \code{\in} means ``is an element of''. \code{0..3} is the set $\{0,1,2,3\}$.
+  \end{itemize}
+  \vspace{-0.5em}\small In VS Code: right-click $\to$ \emph{Check model with TLC}.
+\end{frame}
+
+\begin{frame}[fragile]{What TLC reports}
+\begin{lstlisting}[style=tlc]
+Model checking completed. No error has been found.
+... 5 distinct states found, 0 states left on queue.   (abridged)
+\end{lstlisting}
+  \vspace{0.3em}
+  The 5 states TLC found:
+  \begin{center}
+  \begin{tikzpicture}[node distance=3mm]
+    \node[snap] (s0) {light="off"\\presses=0\\pc="Press"};
+    \node[snap, right=of s0] (s1) {light="on"\\presses=1\\pc="Press"};
+    \node[snap, right=of s1] (s2) {light="off"\\presses=2\\pc="Press"};
+    \node[snap, right=of s2] (s3) {light="on"\\presses=3\\pc="Press"};
+    \node[snap, right=of s3] (s4) {light="on"\\presses=3\\pc="Done"};
+    \draw[trans] (s0)--(s1); \draw[trans] (s1)--(s2); \draw[trans] (s2)--(s3); \draw[trans] (s3)--(s4);
+  \end{tikzpicture}
+  \end{center}
+  \small \code{pc} (``program counter'') is an extra variable added by the translation:
+  it remembers \emph{where} in the algorithm we are.
+\end{frame}
+
+\begin{frame}[fragile]{Now let us be wrong on purpose}
+  Belief: ``\emph{after three presses the light is off again}''. Let us write it down:
+  \specfile{LightSwitchAssert.tla}
+\begin{lstlisting}[style=small]
+EXTENDS Integers, TLC          \* TLC provides `assert`
+...
+    end while;
+  Check:
+    assert light = "off";
+end algorithm; *)
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: The following behavior constitutes a counter-example:
+State 1: <Initial predicate>      light = "off"  presses = 0
+State 2: <Press>                  light = "on"   presses = 1
+State 3: <Press>                  light = "off"  presses = 2
+State 4: <Press>                  light = "on"   presses = 3
+State 5: <Press>                  pc = "Check"
+Assertion failed ... light = "off"                       (abridged)
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{Reading an error trace}
+  \begin{enumerate}
+    \item Start at \textbf{State 1}: the initial values.
+    \item Each next state says \alert{which label} took the step (\texttt{<Press>}).
+    \item Follow the variables that change. Ask: ``is this what I expected?''
+    \item The last state is where the property broke.
+  \end{enumerate}
+  \begin{keyidea}
+    An error trace is a \alert{gift}: a complete, step-by-step recipe to reproduce the bug.
+    Here, it tells us our belief was wrong: an odd number of presses leaves the light \emph{on}.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{But this example was boring!}
+  \begin{itemize}
+    \item The light switch has exactly \alert{one} behaviour. We could have run it in our head.
+    \item TLA+ shines when there are \alert{many} behaviours:
+    \begin{itemize}
+      \item many possible inputs (``the amount can be anything from 1 to 100'')
+      \item many orderings of concurrent steps (Alice and Bob)
+      \item many failures (``the network may drop any message'')
+    \end{itemize}
+    \item Next lecture: a bank transfer that grows step by step from one behaviour
+          to thousands --- and hides a real bug.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Recap}
+  \begin{recap}
+    \begin{itemize}
+      \item Design bugs hide in rare orderings and rare inputs; tests rarely find them.
+      \item \textbf{State} = snapshot of variables; \textbf{behaviour} = sequence of states.
+      \item \textbf{Invariant} = must hold in every reachable state.
+      \item PlusCal (pseudocode) $\to$ TLA+ (math) $\to$ TLC (checks all behaviours).
+      \item An error trace is a step-by-step recipe for the bug.
+    \end{itemize}
+  \end{recap}
+\end{frame}
+
+\begin{frame}{Exercises}
+  \begin{tryit}[Exercise 1 --- get the tools running]
+    Check \texttt{LightSwitch.tla} with TLC. Then change the loop to 4 presses.
+    How many distinct states does TLC report now? Why?
+  \end{tryit}
+  \begin{tryit}[Exercise 2 --- break the type invariant]
+    Change \texttt{TypeOK} to say \texttt{presses \textbackslash in 0..2}. Run TLC.
+    In which state does the error appear?
+  \end{tryit}
+  \begin{tryit}[Exercise 3 --- fix the belief]
+    Change the \texttt{assert} so that it is \emph{true} after three presses. Run TLC again.
+  \end{tryit}
+\end{frame}
+
+\end{document}
