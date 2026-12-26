@@ -33,7 +33,7 @@
             so that TLC can compare an algorithm with it?
     \end{itemize}
     \begin{keyidea}
-      Today: the \alert{expression language} of TLA+ --- one rung at a time.
+      Today we learn to say such things in TLA+, one small step at a time.
     \end{keyidea}
   \end{columns}
 \end{frame}
@@ -43,13 +43,13 @@
   \begin{tikzpicture}[x=1.9cm,y=0.62cm,
       rung/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners=2pt,font=\small,
         minimum width=3.6cm,minimum height=5mm,anchor=south west}]
-    \node[rung] at (0,0) {1. operators = named expressions};
+    \node[rung] at (0,0) {1. operators: giving things a name};
     \node[rung] at (0.5,1) {2. \texttt{IF}, \texttt{CASE}, \texttt{LET}};
     \node[rung] at (1,2) {3. logic and quantifiers \texttt{\textbackslash A}, \texttt{\textbackslash E}};
     \node[rung] at (1.5,3) {4. sets, map, filter, \texttt{CHOOSE}};
     \node[rung] at (2,4) {5. functions and \texttt{[S -> T]}};
     \node[rung] at (2.5,5) {6. sequences, \texttt{RECURSIVE}};
-    \node[rung,draw=tlaGreen,fill=tlaGreen!10] at (3,6) {7. knapsack: greedy vs.\ the truth};
+    \node[rung] at (3,6) {7. all together: packing a knapsack};
   \end{tikzpicture}
   \end{center}
   \small Every rung: a \alert{tiny example} with its value, then a \alert{practical use}
@@ -57,10 +57,45 @@
 \end{frame}
 
 % =====================================================================
-\section{Operators: named expressions}
+\section{Operators: giving things a name}
 % =====================================================================
 
-\begin{frame}[fragile]{An operator is a named expression}
+\begin{frame}[fragile]{Expressions and operators: you already know both}
+  An \textbf{expression} is anything that has a \alert{value}:
+\begin{lstlisting}
+3 + 4            (@$\Rightarrow$@)  7
+"red"            (@$\Rightarrow$@)  "red"
+total <= 5       (@$\Rightarrow$@)  TRUE       (@\normalfont\small\color{tlaGray}if \texttt{total} is 3, for example@)
+\end{lstlisting}
+  An \textbf{operator} gives an expression a \alert{name}. You saw this one in lecture 2:
+  \begin{center}\large
+    $\underbrace{\texttt{WithinBudget}}_{\textstyle\text{\small the name}}
+     \;\underbrace{\texttt{==}}_{\textstyle\text{\small ``is defined as''}}\;
+     \underbrace{\texttt{total <= 5}}_{\textstyle\text{\small the expression}}$
+  \end{center}
+  From now on, we can write \code{WithinBudget} instead of \code{total <= 5}.
+  \begin{analogy}
+    ``Weekend'' is a name for ``Saturday and Sunday''. It is shorter and says what we mean.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{Operators with parameters}
+  An operator can have parameters:
+\begin{lstlisting}
+Double(x)  == 2 * x
+Area(w, h) == w * h
+\end{lstlisting}
+  TLC replaces each parameter by the value you give:
+\begin{lstlisting}
+Double(21)     (@$\Rightarrow$@)  2 * 21     (@$\Rightarrow$@)  42
+Area(3, 4)     (@$\Rightarrow$@)  3 * 4      (@$\Rightarrow$@)  12
+\end{lstlisting}
+  \begin{itemize}
+    \item An operator only \alert{computes} a value. It never changes a variable.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{More operators, side by side with Python}
   \begin{columns}[T]
     \column{0.48\textwidth}
     \textbf{TLA+}
@@ -81,8 +116,7 @@ WORKDAYS = {1, 2, 3, 4, 5}
   \end{columns}
   \begin{itemize}
     \item \code{==} means ``\emph{is defined as}''. (\code{=} compares, \code{:=} assigns in PlusCal.)
-    \item An operator only \alert{computes a value}: no side effects, no loops, no state.
-    \item No arguments? Then it is simply a name for a value (\code{Workdays}).
+    \item No parameter? Then it is simply a name (\code{Workdays}, \code{WithinBudget}).
     \item \code{%} is the remainder, \code{\div} is integer division (both from \code{Integers}).
   \end{itemize}
   \begin{analogy}
@@ -90,72 +124,89 @@ WORKDAYS = {1, 2, 3, 4, 5}
   \end{analogy}
 \end{frame}
 
-\begin{frame}[fragile]{The ``assert playground'': evaluating expressions}
-  \specfile{Operators1\_Basics.tla}
+\begin{frame}[fragile]{How do I try out an operator?}
+  Write down the result you \alert{expect}, as an \code{assert}. Then let TLC check if you are right.
+  \vspace{0.6em}
   \begin{columns}[T]
-    \column{0.5\textwidth}
-\begin{lstlisting}[style=small]
----- MODULE Operators1_Basics ----
-EXTENDS Integers, TLC
-
+    \column{0.47\textwidth}
+    \textbf{1. Define the operators}
+\begin{lstlisting}[style=small,showlines=true]
 Double(x)  == 2 * x
-Square(x)  == x * x
-Area(w, h) == w * h
 IsEven(n)  == n % 2 = 0
-Half(n)    == n \div 2   \* rounds down
-Workdays   == 1..5
-\* operators can use operators:
-SquareArea(side) == Area(side, side)
+Half(n)    == n \div 2
+
+
 \end{lstlisting}
     \column{0.47\textwidth}
+    \textbf{2. Say what you expect}
 \begin{lstlisting}[style=small]
-(*--algorithm playground
 begin
   Check:
     assert Double(21) = 42;
-    assert Square(7) = 49;
-    assert Half(7) = 3;
     assert IsEven(7) = FALSE;
-    assert SquareArea(5) = 25;
-end algorithm; *)
-\* BEGIN TRANSLATION
-\* END TRANSLATION
-====
+    assert Half(7) = 3;
 \end{lstlisting}
-    \small A playground: an algorithm with one step that only checks things.
   \end{columns}
+  \vspace{0.6em}
+  There are no variables here and nothing happens. The algorithm only \alert{checks our answers}.
+  \begin{itemize}
+    \item Most small examples today are checked like this, so you can try them yourself.
+  \end{itemize}
+  \specfile{Operators1\_Basics.tla}
 \end{frame}
 
-\begin{frame}[fragile]{What TLC says --- and the rules of the game}
+\begin{frame}[fragile]{Right or wrong? TLC tells you}
   \begin{columns}[T]
-    \column{0.5\textwidth}
-    All asserts hold:
+    \column{0.47\textwidth}
+    \yes\ \code{assert Half(7) = 3;}
 \begin{lstlisting}[style=tlc]
-Model checking completed.
-No error has been found.      (abridged)
-\end{lstlisting}
-    Change one line to \code{assert Half(7) = 4;}
-\begin{lstlisting}[style=tlc]
-Error: The first argument of Assert
-evaluated to FALSE ...  (abridged)
+No error has been found.
 \end{lstlisting}
     \column{0.47\textwidth}
-    \begin{keyidea}[The playground pattern]
-      One label, many \texttt{assert}s. This is our ``REPL'' for today:
-      every tiny example on these slides is checked this way.
-    \end{keyidea}
-    \textbf{Rules}
-    \begin{itemize}\small
-      \item Define before use (top to bottom).
-      \item Operators outside the algorithm \alert{cannot} see variables.
-      \item Convention: \code{CamelCase} names.
-      \item Only integers: there are no decimals in TLA+.
-    \end{itemize}
+    \no\ \code{assert Half(7) = 4;}
+\begin{lstlisting}[style=tlc]
+Error: The first argument of
+Assert evaluated to FALSE ...
+\end{lstlisting}
   \end{columns}
+  \vspace{0.6em}
+  \textbf{Good to know when you write operators}
+  \begin{itemize}
+    \item Define an operator \alert{before} you use it: TLA+ reads from top to bottom.
+    \item An operator written \alert{before} the algorithm cannot use the algorithm's variables.
+          Written \alert{after} it, like \code{WithinBudget}, it can.
+    \item Convention: operator names are in \alert{CamelCase}, like \code{IsEven} and \code{WithinBudget}.
+    \item TLC computes with integers only: \code{7 \div 2} is 3, not 3.5.
+  \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{Operators that look at variables: the \texttt{define} block}
-  \specfile{Parking1\_Define.tla}\quad A parking garage with room for 3 cars.
+\begin{frame}[fragile]{Where do we write an operator?}
+  In a parking garage, the number of free places depends on the variable \code{cars}:
+\begin{lstlisting}
+Free == 3 - cars
+\end{lstlisting}
+  Our algorithm should ask \code{if Free > 0} before it lets a car in.
+  \begin{center}
+  \small
+  \renewcommand{\arraystretch}{1.2}
+  \begin{tabular}{lcc}
+    \toprule
+    We write \texttt{Free} \dots & Can \texttt{Free} use \texttt{cars}? & Can the algorithm use \texttt{Free}? \\
+    \midrule
+    before the algorithm & \no & \yes \\
+    after the algorithm & \yes & \no \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  So \texttt{Free} works in neither place.
+  \begin{tcolorbox}[lecbox, colback=tlaGreen!5, colframe=tlaGreen,
+      title={\faCheckCircle\ The solution: a \texttt{define} block, \emph{inside} the algorithm}]
+    There, \texttt{Free} can use \texttt{cars}, \alert{and} the algorithm can use \texttt{Free}.
+  \end{tcolorbox}
+\end{frame}
+
+\begin{frame}[fragile]{The \texttt{define} block: a parking garage}
+  \specfile{Parking1\_Define.tla}\quad Cars arrive and leave. There is room for 3.
   \begin{columns}[T]
     \column{0.6\textwidth}
 \begin{lstlisting}[style=tiny]
@@ -163,14 +214,14 @@ evaluated to FALSE ...  (abridged)
 variables cars = 0;
 define
   Capacity      == 3
-  Free          == Capacity - cars
+(@\hlline{tlaOrange!20}@)  Free          == Capacity - cars
   NeverOverfull == Free >= 0
 end define;
 begin
   Loop:
     while TRUE do
       either   \* arrive
-        if Free > 0 then cars := cars + 1; end if;
+(@\hlline{tlaOrange!20}@)        if Free > 0 then cars := cars + 1; end if;
       or       \* leave
         if cars > 0 then cars := cars - 1; end if;
       end either;
@@ -180,8 +231,8 @@ end algorithm; *)
     \column{0.37\textwidth}
     \begin{itemize}\small
       \item \code{define} comes after \code{variables}, before \code{begin}.
-      \item Its operators may use the variables:
-            in the code (\code{Free > 0}) or as an invariant:
+      \item The algorithm uses \code{Free}.
+      \item TLC checks \code{NeverOverfull}:
     \end{itemize}
 \begin{lstlisting}[style=cfg]
 SPECIFICATION Spec
@@ -204,65 +255,111 @@ State 3: <Loop>                cars = 2
 State 4: <Loop>                cars = 3
 State 5: <Loop>                cars = 4               (abridged)
 \end{lstlisting}
-  \begin{keyidea}
-    Give conditions a \alert{name}. \code{NeverOverfull} reads like the requirement,
-    \code{Free >= 0} is how we compute it. If we change the computation, the name stays.
-  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Why give a condition a name?}
+  The \alert{name} says \emph{what} we want. The expression after \code{==} says \emph{how} we compute it.\\
+  So we can change the ``how'', and the name stays:
+  \vspace{0.5em}
+  \begin{columns}[T]
+    \column{0.47\textwidth}
+    \textbf{Today}
+\begin{lstlisting}[style=small]
+define
+  Capacity == 3
+  Free     == Capacity - cars
+(@\hlline{tlaOrange!20}@)  NeverOverfull == Free >= 0
+end define;
+\end{lstlisting}
+    \column{0.47\textwidth}
+    \textbf{Tomorrow}
+\begin{lstlisting}[style=small]
+define
+  Capacity == 3
+  Free     == Capacity - cars
+(@\hlline{tlaOrange!20}@)  NeverOverfull == cars <= Capacity
+end define;
+\end{lstlisting}
+  \end{columns}
+  \vspace{0.5em}
+  The \texttt{.cfg} file only uses the name, so it does \alert{not} change:
+\begin{lstlisting}[style=cfg]
+INVARIANT NeverOverfull
+\end{lstlisting}
 \end{frame}
 
 % =====================================================================
 \section{IF, CASE and LET}
 % =====================================================================
 
-\begin{frame}[fragile]{\texttt{IF / THEN / ELSE} is an expression}
-  \specfile{Operators2\_IfCaseLet.tla}
-\begin{lstlisting}
-Max2(a, b) == IF a >= b THEN a ELSE b        \* Max2(3, 8) = 8
-Abs(x)     == IF x < 0 THEN -x ELSE x        \* Abs(-5)    = 5
-\end{lstlisting}
+\begin{frame}[fragile]{Two kinds of ``if'': \texttt{if} and \texttt{IF}}
+  In PlusCal you can use \alert{both}. These two do the same:
   \begin{columns}[T]
-    \column{0.48\textwidth}
-    \textbf{PlusCal \code{if} (statement)}
+    \column{0.44\textwidth}
+    \textbf{\texttt{if}: a statement}
+\begin{lstlisting}[style=small]
+if temp > 20 then
+  advice := "t-shirt";
+else
+  advice := "coat";
+end if;
+\end{lstlisting}
     \begin{itemize}\small
-      \item \emph{does} something: \code{x := 1}
-      \item \code{else} is optional
-      \item lowercase, ends with \code{end if;}
+      \item It \alert{does} something.
+      \item You may leave out \code{else}.
     \end{itemize}
-    \column{0.48\textwidth}
-    \textbf{TLA+ \code{IF} (expression)}
+    \column{0.5\textwidth}
+    \textbf{\texttt{IF}: an expression}
+\begin{lstlisting}[style=small,showlines=true]
+advice := IF temp > 20
+          THEN "t-shirt"
+          ELSE "coat";
+
+
+\end{lstlisting}
     \begin{itemize}\small
-      \item \emph{is} a value
-      \item \code{ELSE} is \alert{mandatory} (what else would the value be?)
-      \item uppercase, no \code{END}
+      \item It \alert{has a value}, which we store in \code{advice}.
+      \item \code{ELSE} is required: there must always be a value.
     \end{itemize}
   \end{columns}
-  \begin{analogy}[Python]
-    \texttt{a if a >= b else b} --- Python's conditional \emph{expression}, not the \texttt{if} statement.
-  \end{analogy}
+  \medskip
+  In an operator, only \code{IF} works, because an operator is a name for an expression:
+\begin{lstlisting}[style=small]
+Max2(a, b) == IF a >= b THEN a ELSE b        \* Max2(3, 8) = 8
+\end{lstlisting}
 \end{frame}
 
-\begin{frame}[fragile]{\texttt{CASE}: many branches}
+\begin{frame}[fragile]{\texttt{CASE}: more than two possibilities}
+  \code{IF} chooses between \alert{two} values. \code{CASE} chooses between \alert{as many as you like}.\\
+  For example, the postage for a letter depends on where it goes:
+  \begin{columns}[T]
+    \column{0.44\textwidth}
+    \textbf{You write}
 \begin{lstlisting}
-GradeText(g) ==                      Postage(zone) ==
-  CASE g < 4  -> "fail"                CASE zone = "CH" -> 2
-    [] g = 4  -> "pass"                  [] zone = "EU" -> 5
-    [] g = 5  -> "good"                  [] OTHER       -> 9
-    [] g = 6  -> "excellent"
+Postage(zone) ==
+  CASE zone = "CH" -> 2
+    [] zone = "EU" -> 5
+    [] OTHER       -> 9
 \end{lstlisting}
-  \small
-  \code{GradeText(6) = "excellent"},\quad \code{Postage("EU") = 5},\quad \code{Postage("JP") = 9}
-  \normalsize
-  \begin{itemize}
-    \item Read \code{[]} as ``or else this case'', \code{->} as ``then''.
-    \item \code{OTHER} catches everything that is left (like \code{default:} in \texttt{switch}).
-  \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{You read}
+\begin{lstlisting}[language={}]
+The postage for a zone is:
+  if the zone is "CH":  2
+  if the zone is "EU":  5
+  in all other cases:   9
+\end{lstlisting}
+  \end{columns}
+  \code{[]} starts the next case. After \code{->} comes the value for this case.
   \begin{pitfall}
-    No case matches (e.g.\ \texttt{GradeText(7)}, no \texttt{OTHER})? TLC stops with an \alert{error}.
-    Two cases match? TLA+ may pick \emph{either} one --- keep the cases non-overlapping.
+    \textbf{No case fits} and there is no \texttt{OTHER}? TLC stops with an \alert{error}.\\
+    \textbf{Two cases fit?} TLA+ does not say which one counts. So write cases that never overlap.
   \end{pitfall}
 \end{frame}
 
-\begin{frame}[fragile]{\texttt{LET / IN}: local names inside an expression}
+\begin{frame}[fragile]{\texttt{LET / IN}: build an expression from named parts}
+  With \code{LET} we give parts of a long expression a \alert{name}. After \code{IN} we put them together.\\
+  For example, a parcel costs a base price (by weight), plus extra for express:
 \begin{lstlisting}
 ShippingCost(kg, express) ==
   LET base  == IF kg <= 2 THEN 7 ELSE 12
@@ -279,10 +376,7 @@ ShippingCost(kg, express) ==
     \bottomrule
   \end{tabular}
   \end{center}
-  \begin{itemize}
-    \item \code{LET} defines operators that exist only inside the \code{IN} part.
-    \item Like local variables in a function --- but they are \alert{never changed}.
-  \end{itemize}
+  \code{base} and \code{extra} exist only \alert{inside} \code{ShippingCost}, like local variables that never change.
 \end{frame}
 
 % =====================================================================
@@ -1063,7 +1157,7 @@ State 1: <Initial predicate>
 \end{frame}
 
 \begin{frame}{Exercises (1/2)}
-  \begin{tryit}[Exercise 1 --- playground (easy)]
+  \begin{tryit}[Exercise 1 --- try out operators (easy)]
     In \texttt{Operators2\_IfCaseLet.tla}, add an operator \texttt{Min2(a, b)} and
     \texttt{Clamp(x, lo, hi)} (keep \texttt{x} between \texttt{lo} and \texttt{hi}) using \texttt{IF} or \texttt{LET}.
     Add asserts for them and run TLC. Then break one assert on purpose and read the error.
