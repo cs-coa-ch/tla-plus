@@ -126,6 +126,12 @@
 \newcommand{\code}{\lstinline[basicstyle=\ttfamily,backgroundcolor={},frame=none]}
 % Reference to a spec file shipped with the lecture
 \newcommand{\specfile}[1]{{\footnotesize\color{tlaGray}\faFile*[regular]~\texttt{specs/#1}}}
+% Highlight a whole code line: start the line with (@\hlnew@) (green, new)
+% or (@\hlbad@) (red, wrong on purpose)
+\newcommand{\hlline}[1]{\makebox[0pt][l]{\color{#1}%
+  \rule[-0.3\baselineskip]{\linewidth}{\baselineskip}}}
+\newcommand{\hlnew}{\hlline{tlaGreen!20}}
+\newcommand{\hlbad}{\hlline{tlaRed!20}}
 % Tick / cross for tables
 \newcommand{\yes}{{\color{tlaGreen}\faCheck}}
 \newcommand{\no}{{\color{tlaRed}\faTimes}}

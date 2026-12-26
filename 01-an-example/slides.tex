@@ -1,6 +1,10 @@
 \documentclass[aspectratio=169,11pt]{beamer}
 \input{../common/preamble.tex}
 
+% Russian text: \ru{...} (cm-lgc is the Cyrillic companion of the slide font)
+\usepackage[T2A,T1]{fontenc}
+\newcommand{\ru}[1]{{\fontencoding{T2A}\fontfamily{fcs}\selectfont #1}}
+
 \title{Lecture 1: An Example}
 \subtitle{TLA+ and PlusCal --- a slow, practical introduction}
 \date{}
@@ -40,11 +44,11 @@
 \begin{frame}{Today's goals}
   After this lecture you can
   \begin{enumerate}
-    \item write a small single-process PlusCal algorithm with an \texttt{if};
+    \item write a small PlusCal algorithm with an \texttt{if};
     \item let a variable start with \emph{any} value from a set (many initial states);
     \item put an \alert{invariant} into the \texttt{.cfg} file and say how it differs from \texttt{assert};
-    \item explain why \alert{labels} decide what happens ``in one step'';
-    \item recognise a \alert{check-then-act race} in an error trace --- and fix it.
+    \item decide what happens \alert{in one step} and what takes several steps;
+    \item find a bug that only appears when \alert{two things happen at the same time} --- and fix it.
   \end{enumerate}
   \vspace{0.5em}
   \small One running example: \textbf{a wire transfer from Alice to Bob}.
@@ -77,6 +81,33 @@
   \end{analogy}
 \end{frame}
 
+\begin{frame}{A word to watch: ``eventually''}
+  \begin{center}
+  \small
+  \renewcommand{\arraystretch}{1.1}
+  \begin{tabular}{>{\bfseries}l *{2}{>{\raggedright\arraybackslash}p{3.95cm}} >{\raggedright\arraybackslash}p{3.1cm}}
+    \toprule
+    & \leavevmode\yes\ \textbf{It means} & \textbf{Our sentence} & \leavevmode\no\ \textbf{It does not mean} \\
+    \midrule
+    English & in the end, sooner or later
+            & Bob \alert{eventually} gets the money.
+            & possibly, maybe \\
+    German  & irgendwann, schließlich
+            & Bob bekommt das Geld \alert{irgendwann} auf jeden Fall.
+            & eventuell\newline (= vielleicht) \\
+    Russian & \ru{рано или поздно, в~конце концов}
+            & \ru{Боб \alert{рано или поздно} получит деньги.}
+            & \ru{эвентуально}\newline \ru{(= возможно)} \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{pitfall}[False friend]
+    German \emph{eventuell} and Russian \ru{\emph{эвентуально}} look the same, but say
+    ``\alert{maybe}''. English \emph{eventually} is a promise: it \alert{will} happen.
+    TLA+ makes the same promise, but does not say \emph{when}.
+  \end{pitfall}
+\end{frame}
+
 \begin{frame}{The plan: seven small steps}
   \small
   \begin{center}
@@ -88,8 +119,8 @@
     2 & \texttt{Transfer2\_Check}     & \texttt{if}: only send what Alice has \\
     3 & \texttt{Transfer3\_Amounts}   & \texttt{amount \textbackslash in 1..6}: many initial states \\
     4 & \texttt{Transfer4\_Invariant} & invariants in the \texttt{.cfg} instead of \texttt{assert} \\
-    5 & \texttt{Transfer5\_TwoSteps}  & two labels = two steps; money ``in flight'' \\
-    6 & \texttt{Transfer6\_Race}      & two transfers at once: \texttt{process}; a race \\
+    5 & \texttt{Transfer5\_TwoSteps}  & first withdraw, \emph{later} deposit: in between, the money has left Alice but not yet reached Bob \\
+    6 & \texttt{Transfer6\_Race}      & Alice sends money \emph{twice at the same time}: the two transfers get in each other's way \\
     7 & \texttt{Transfer7\_Atomic}    & the fix; a glimpse of ``eventually'' \\
     \bottomrule
   \end{tabular}
@@ -185,20 +216,59 @@ Model checking completed. No error has been found.
 \begin{lstlisting}[style=small]
 begin
   Transfer:
-    if alice >= amount then            (@\color{tlaGreen}\ $\leftarrow$ NEW@)
+(@\hlnew@)    if alice >= amount then            (@\color{tlaGreen}\ $\leftarrow$ NEW@)
       alice := alice - amount;
       bob := bob + amount;
-    end if;                            (@\color{tlaGreen}\ $\leftarrow$ NEW@)
+(@\hlnew@)    end if;                            (@\color{tlaGreen}\ $\leftarrow$ NEW@)
   Check:
-    assert alice >= 0;                 (@\color{tlaGreen}\ $\leftarrow$ NEW: no overdraft@)
+(@\hlnew@)    assert alice >= 0;                 (@\color{tlaGreen}\ $\leftarrow$ NEW: no overdraft@)
     assert alice + bob = 10;
 end algorithm; *)
 \end{lstlisting}
   \begin{itemize}
-    \item \code{if} \emph{condition} \code{then} \dots\ \code{end if;} --- like in any language.
+    \item \code{if} \emph{condition} \code{then} \dots\ \code{end if;} \alert{looks} like programming. Is it? (next slide)
     \item An \code{else} branch is optional. Here: if Alice is too poor, nothing happens.
     \item \code{>=} means $\geq$. The condition is just a TLA+ expression that is true or false.
   \end{itemize}
+\end{frame}
+
+\begin{frame}{Wait --- an \texttt{if}? Is this not programming after all?}
+  \tikzset{st/.style={snap, font=\ttfamily\scriptsize}}
+  PlusCal \alert{borrows} the look of code. The meaning is different.
+  \begin{columns}[T]
+    \column{0.4\textwidth}
+    \begin{tcolorbox}[lecbox, colback=tlaGray!5, colframe=tlaGray, height=4.2cm,
+        title={\texttt{if} in a program}]
+      An \alert{instruction}: ``Computer, look at Alice's balance now and do this.''
+      \medskip
+
+      It runs, takes \alert{one} branch, and is over.
+      \medskip
+
+      We write it to get the money \alert{moved}.
+    \end{tcolorbox}
+    \column{0.58\textwidth}
+    \begin{tcolorbox}[lecbox, colback=tlaBlue!5, colframe=tlaBlue, height=4.2cm,
+        title={\texttt{if} in PlusCal}]
+      A \alert{rule}: ``After \emph{this} state comes \emph{that} state.''
+      \begin{center}
+      \begin{tikzpicture}
+        \node[st] (a) {alice = 5, bob = 5\\amount = 3};
+        \node[st, right=1.3cm of a] (b) {alice = 2, bob = 8\\amount = 3};
+        \draw[trans] (a) -- node[above, font=\scriptsize]{enough} (b);
+        \node[st, below=2mm of a] (c) {alice = 5, bob = 5\\amount = 6};
+        \node[st, right=1.3cm of c] (d) {alice = 5, bob = 5\\amount = 6};
+        \draw[trans] (c) -- node[above, font=\scriptsize]{too poor} (d);
+      \end{tikzpicture}
+      \end{center}
+      \vspace{-0.4em}
+      We write it to \alert{ask}: can this rule go wrong?
+    \end{tcolorbox}
+  \end{columns}
+  \begin{keyidea}
+    A spec does say how the \alert{design} behaves, step by step. It does not say how a
+    \alert{computer} carries it out: no memory, no files, no speed.
+  \end{keyidea}
 \end{frame}
 
 \begin{frame}[fragile]{Step 2: what TLC says, what we learned}
@@ -228,7 +298,7 @@ Model checking completed. No error has been found.     (abridged)
 variables
   alice = 5,
   bob = 5,
-  amount \in 1..6;                 (@\color{tlaGreen}\ $\leftarrow$ NEW: any amount from 1 to 6@)
+(@\hlnew@)  amount \in 1..6;                 (@\color{tlaGreen}\ $\leftarrow$ NEW: any amount from 1 to 6@)
 \end{lstlisting}
   \begin{itemize}
     \item \code{1..6} is the set $\{1, 2, 3, 4, 5, 6\}$ (you saw \code{..} in lecture 0).
@@ -273,7 +343,7 @@ variables
   \specfile{Transfer3\_NoCheck.tla}\quad (step 3 without the \code{if})
 \begin{lstlisting}[style=small]
   Transfer:
-    alice := alice - amount;       \* no check any more!
+(@\hlbad@)    alice := alice - amount;       \* no check any more!
     bob := bob + amount;
   Check:
     assert alice >= 0;
@@ -406,6 +476,38 @@ Model checking completed. No error has been found.     (abridged)
 \section{Step 5: two steps, money in flight}
 % =====================================================================
 
+\begin{frame}{First, a word: what is a \emph{step}?}
+  A \textbf{step} goes from one state \alert{directly} to the next: one arrow in our pictures.
+  \vspace{0.3em}
+  \begin{columns}[T]
+    \column{0.42\textwidth}
+    \centering
+    \textbf{One step}\\[0.4em]
+    \begin{tikzpicture}[node distance=7mm]
+      \node[snap] (a) {alice = 5, bob = 5};
+      \node[snap, below=18.1mm of a] (b) {alice = 2, bob = 8};
+      \draw[trans] (a) -- node[right, font=\scriptsize]{transfer} (b);
+    \end{tikzpicture}
+
+    \small Both accounts change \alert{at once}.
+    \column{0.54\textwidth}
+    \centering
+    \textbf{Two steps}\\[0.4em]
+    \begin{tikzpicture}[node distance=7mm]
+      \node[snap] (a) {alice = 5, bob = 5};
+      \node[snap, below=of a, draw=tlaOrange, fill=tlaOrange!8] (m) {alice = 2, bob = 5};
+      \node[snap, below=of m] (b) {alice = 2, bob = 8};
+      \draw[trans] (a) -- node[right, font=\scriptsize]{withdraw} (m);
+      \draw[trans] (m) -- node[right, font=\scriptsize]{deposit} (b);
+    \end{tikzpicture}
+
+    \small There is a state \alert{in between}, and others can see it.
+  \end{columns}
+  \begin{analogy}
+    Castling in chess moves two pieces, but it is \emph{one} move: there is no position in between.
+  \end{analogy}
+\end{frame}
+
 \begin{frame}{Real transfers are not one step}
   \begin{columns}[c]
     \column{0.5\textwidth}
@@ -427,8 +529,8 @@ Model checking completed. No error has been found.     (abridged)
     \end{tikzpicture}
   \end{columns}
   \begin{keyidea}
-    In PlusCal, the \alert{labels} decide what happens in one step.
-    To model ``two steps'', we use two labels.
+    So our spec needs \alert{two steps}: withdraw, then deposit.
+    In PlusCal we mark where a step begins with a \alert{label}: two steps, two labels.
   \end{keyidea}
 \end{frame}
 
@@ -468,7 +570,7 @@ begin
   Withdraw:
     if alice >= amount then
       alice := alice - amount;
-      Deposit:                     (@\color{tlaGreen}\ $\leftarrow$ NEW: a second label = a second step@)
+(@\hlnew@)      Deposit:                     (@\color{tlaGreen}\ $\leftarrow$ NEW: a second label = a second step@)
         bob := bob + amount;
     end if;
 end algorithm; *)
@@ -524,6 +626,46 @@ State 2: <Withdraw>            alice = 3   bob = 5   amount = 2   (abridged)
   \end{keyidea}
 \end{frame}
 
+\begin{frame}{A failing check: two possible culprits}
+  \begin{columns}[T]
+    \column{0.49\textwidth}
+    \begin{tcolorbox}[lecbox, colback=tlaRed!5, colframe=tlaRed, height=5.05cm,
+        title={Bug in the design}]
+      \textbf{Our bank} (step 3, without the \texttt{if})\\
+      We expect: nobody goes below zero.\\
+      TLC shows: \texttt{alice = -1}.\\
+      The bank must \alert{never} allow this.
+      \medskip
+
+      \textbf{A lift}\\
+      We expect: it moves only with closed doors.\\
+      TLC shows: it moves with open doors.
+      \medskip
+
+      $\Rightarrow$ Expectation right. \textbf{Fix the design.}
+    \end{tcolorbox}
+    \column{0.49\textwidth}
+    \begin{tcolorbox}[lecbox, colback=tlaOrange!5, colframe=tlaOrange, height=5.05cm,
+        title={My expectation was too naive}]
+      \textbf{Our bank} (step 5)\\
+      We expect: \texttt{alice + bob = 10}, always.\\
+      TLC shows: $3 + 5 = 8$.\\
+      The other 2 CHF are just on their way.
+      \medskip
+
+      \textbf{A lift}\\
+      We expect: it is always \emph{at} some floor.\\
+      TLC shows: it is between floors 1 and 2.
+      \medskip
+
+      $\Rightarrow$ Design right. \textbf{Fix the property.}
+    \end{tcolorbox}
+  \end{columns}
+  \begin{keyidea}[How to tell them apart]
+    Look at the bad state and ask: ``Would this be a problem \alert{in real life}?''
+  \end{keyidea}
+\end{frame}
+
 \begin{frame}[fragile]{Step 5, fixed: the right properties}
   \specfile{Transfer5\_RightProperty.tla}
   \begin{columns}[T]
@@ -551,10 +693,50 @@ INVARIANT NoMoneyCreated
 No error has been found. (abridged)
 \end{lstlisting}
   \begin{pitfall}[A label rule]
-    If an \texttt{if} contains a label inside, the statement \alert{after} the \texttt{if}
-    must have a label too. That is why we need \texttt{Check:} here.
+    \texttt{Deposit:} is a label \alert{inside} the \texttt{if}.
+    So the first line \alert{after} \texttt{end if;} needs a label too: \texttt{Check:}.
+    (Why? Next slide.)
   \end{pitfall}
   \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Why do we need the label \texttt{Check:}?}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+    \centering
+    {\small\no\ \textbf{Without the label}}
+\begin{lstlisting}[style=tiny]
+  Withdraw:
+    if alice >= amount then
+      alice := alice - amount;
+      Deposit:
+        bob := bob + amount;
+    end if;
+(@\hlbad@)    assert alice + bob = 10;
+\end{lstlisting}
+\begin{lstlisting}[style=tlc,basicstyle=\ttfamily\scriptsize\color{white},aboveskip=2pt,belowskip=2pt]
+Missing label at the following location:
+\end{lstlisting}
+    \raggedright\small
+    Which step does the red line belong to: \texttt{Deposit} or \texttt{Withdraw}? Unclear!
+    \column{0.52\textwidth}
+    \centering
+    {\small\yes\ \textbf{With the label}}\\[0.4em]
+    \begin{tikzpicture}[lab/.style={font=\scriptsize, align=center}]
+      \node[snap] (w) at (0,0) {Withdraw: enough money?};
+      \node[snap] (d) at (-1.7,-1.5) {Deposit: bob gets it};
+      \node[snap, draw=tlaGreen, fill=tlaGreen!10] (c) at (0,-3) {Check: assert \dots};
+      \draw[trans] ([xshift=-8mm]w.south) -- node[lab, left]{yes\ } (d.north);
+      \draw[trans] (d.south) -- ([xshift=-8mm]c.north);
+      \draw[trans] ([xshift=8mm]w.south) to[out=-50, in=50]
+        node[lab, right]{no: skip\\\texttt{Deposit}} ([xshift=8mm]c.north);
+    \end{tikzpicture}
+
+    \small Both paths \alert{meet} at \texttt{Check}, and a new step begins there.
+  \end{columns}
+  \begin{keyidea}
+    The label inside the \texttt{if} splits the road. The label after it joins the roads again.
+  \end{keyidea}
 \end{frame}
 
 \begin{frame}{Step 5: what we learned}
@@ -567,7 +749,7 @@ No error has been found. (abridged)
     \item First label rules:
     \begin{itemize}
       \item the first statement after \texttt{begin} needs a label;
-      \item after an \texttt{if} that contains a label, the next statement needs a label.
+      \item label inside an \texttt{if}? Then the first line after \texttt{end if;} needs one too.
     \end{itemize}
   \end{itemize}
   \small (all label rules in lecture 2)
@@ -849,7 +1031,7 @@ Model checking completed. No error has been found.     (abridged)
 \begin{frame}{Recap}
   \begin{recap}
     \begin{itemize}
-      \item \texttt{if \dots\ then \dots\ end if;} --- conditions, as in any language.
+      \item \texttt{if \dots\ then \dots\ end if;} --- a rule: which state comes next?
       \item \texttt{x \textbackslash in S} in \texttt{variables} $\Rightarrow$ one initial state per element; TLC tries them all.
       \item Invariant = named expression, listed in the \texttt{.cfg}, checked in \alert{every} state.
             \texttt{assert} = checked at one point.

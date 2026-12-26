@@ -5,6 +5,9 @@
 \subtitle{TLA+ and PlusCal --- a slow, practical introduction}
 \date{}
 \author{}
+\institute{Inspired by and closely following the book\\
+  \emph{Practical TLA+: Planning Driven Development}\\
+  by Hillel Wayne (Apress, 2018)}
 
 \begin{document}
 
@@ -102,21 +105,63 @@ withdraw(amount):
 \end{frame}
 
 \begin{frame}{Why did the tests miss it?}
-  \begin{center}
-  \begin{tikzpicture}[node distance=4mm]
-    \node[snap] (a1) {Alice: read 100};
-    \node[snap, below=of a1] (b1) {Bob: read 100};
-    \node[snap, below=of b1] (a2) {Alice: write 20};
-    \node[badsnap, below=of a2] (b2) {Bob: write 20};
-    \draw[trans] (a1) -- (b1); \draw[trans] (b1) -- (a2); \draw[trans] (a2) -- (b2);
-    \node[right=2.2cm of a1, text width=6cm, font=\small] (t) {
-      The bug only shows up for \alert{one particular ordering} of steps.};
-    \node[below=4mm of t, text width=6cm, font=\small] {
-      A test runs \alert{one} ordering --- usually the ``nice'' one.\\[0.5em]
-      Re-running the test 1000 times does not help much:\\
-      the scheduler almost always picks the same ordering.};
-  \end{tikzpicture}
-  \end{center}
+  % Time diagrams: one lane per person, the shared balance in between.
+  \tikzset{
+    op/.style={snap, font=\ttfamily\scriptsize, minimum width=1.25cm,
+      minimum height=5mm, align=center},
+    badop/.style={op, draw=tlaRed, fill=tlaRed!8},
+    lane/.style={tlaGray!50, thin},
+    lanename/.style={font=\scriptsize\bfseries, anchor=east},
+    access/.style={-{Latex[length=1.5mm]}, semithick, tlaGray},
+    bal/.style={draw=tlaOrange, fill=tlaOrange!10, font=\ttfamily\scriptsize},
+  }
+  \newcommand{\lanes}{%
+    \draw[lane] (-0.75,1.1) -- (5.0,1.1);
+    \draw[lane] (-0.75,-1.1) -- (5.0,-1.1);
+    \node[lanename] at (-0.75,1.1) {Alice};
+    \node[lanename] at (-0.75,0) {balance};
+    \node[lanename] at (-0.75,-1.1) {Bob};
+    \draw[access] (-0.75,-1.6) -- (5.0,-1.6)
+      node[pos=0, left, font=\scriptsize\itshape] {time};}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \centering
+    {\small\yes\ \textbf{The ordering the test runs}}\\[0.3em]
+    \begin{tikzpicture}
+      \lanes
+      \draw[bal] (-0.75,-0.2) rectangle node {100} (1.45,0.2);
+      \draw[bal] (1.45,-0.2) rectangle node {20} (5.0,0.2);
+      \node[op] (a1) at (0,1.1) {read 100};
+      \node[op] (a2) at (1.45,1.1) {write 20};
+      \node[op] (b1) at (2.9,-1.1) {read 20};
+      \node[op] (b2) at (4.35,-1.1) {refuse};
+      \draw[access] (0,0.2) -- (a1);
+      \draw[access] (a2) -- (1.45,0.2);
+      \draw[access] (2.9,-0.2) -- (b1);
+    \end{tikzpicture}
+    \column{0.5\textwidth}
+    \centering
+    {\small\no\ \textbf{The ordering with the bug}}\\[0.3em]
+    \begin{tikzpicture}
+      \lanes
+      \draw[bal] (-0.75,-0.2) rectangle node {100} (2.9,0.2);
+      \draw[bal] (2.9,-0.2) rectangle node {20} (4.35,0.2);
+      \draw[bal, draw=tlaRed, fill=tlaRed!8] (4.35,-0.2) rectangle node {20} (5.0,0.2);
+      \node[op] (a1) at (0,1.1) {read 100};
+      \node[op] (b1) at (1.45,-1.1) {read 100};
+      \node[op] (a2) at (2.9,1.1) {write 20};
+      \node[badop] (b2) at (4.35,-1.1) {write 20};
+      \draw[access] (0,0.2) -- (a1);
+      \draw[access] (1.45,-0.2) -- (b1);
+      \draw[access] (a2) -- (2.9,0.2);
+      \draw[access, tlaRed] (b2) -- (4.35,-0.2);
+    \end{tikzpicture}
+  \end{columns}
+  \vspace{0.1em}
+  {\small
+  A test runs \alert{one} ordering --- usually the ``nice'' one.
+  Re-running it 1000 times does not help much:
+  the scheduler almost always picks the same ordering.\par}
   \begin{keyidea}
     Concurrency bugs and design bugs live in \emph{rare orderings} and \emph{rare inputs}.
     We need a tool that tries \alert{all} of them.
@@ -194,8 +239,39 @@ withdraw(amount):
   \end{keyidea}
 \end{frame}
 
+\begin{frame}{A \emph{property}: what we want to be true}
+  A \textbf{property} is a statement about the system. It is either \alert{true} or \alert{false}.
+  \begin{columns}[T]
+    \column{0.49\textwidth}
+    \begin{tcolorbox}[lecbox, colback=tlaBlue!5, colframe=tlaBlue, height=1.7cm,
+        title={The design: what the system \emph{does}}]
+      ``The light goes from red to green, then to yellow, then back to red.''
+    \end{tcolorbox}
+    \column{0.49\textwidth}
+    \begin{tcolorbox}[lecbox, colback=tlaGreen!5, colframe=tlaGreen, height=1.7cm,
+        title={A property: what we \emph{want} from it}]
+      ``Two crossing directions are never both green.''
+    \end{tcolorbox}
+  \end{columns}
+  \begin{center}
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    Must be true \dots & Example & More about it \\
+    \midrule
+    in every state & the balance is never negative & next slide: \emph{invariant} \\
+    at one moment & at the end, no money is lost & lecture 1 \\
+    sooner or later & every waiting car gets a green light & lecture 6 \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{keyidea}
+    \alert{You} say what you want. TLC tells you if it \textbf{holds} or is \textbf{violated} (broken).
+  \end{keyidea}
+\end{frame}
+
 \begin{frame}{``Nothing bad ever happens'' --- an \emph{invariant}}
-  An \textbf{invariant} is a statement that must be true in \alert{every} reachable state.
+  An \textbf{invariant} is a property that must be true in \alert{every} reachable state.
   \vspace{0.5em}
   \begin{center}
   \begin{tabular}{ll}
@@ -251,18 +327,286 @@ withdraw(amount):
   where it is easier (definitions, properties).
 \end{frame}
 
-\begin{frame}{What TLA+ is \emph{not}}
-  \begin{itemize}
-    \item \no\ not a programming language --- a spec is never ``run in production''
-    \item \no\ not a code generator --- you still write the real code yourself
-    \item \no\ not a replacement for tests --- it checks the \emph{design}, tests check the \emph{code}
-    \item \yes\ a way to find design bugs \alert{before} writing a single line of code
-    \item \yes\ precise documentation of how a system is supposed to work
-  \end{itemize}
-  \vspace{0.5em}
+% --- What TLA+ is not / is: one contrast slide per point -------------
+% Two boxes side by side: \begin{contrast}{colour}{title} ... \end{contrast}
+\newtcolorbox{contrast}[3][]{lecbox, colback=#2!5, colframe=#2, title={#3},
+  fontupper=\footnotesize, #1}
+
+\begin{frame}[fragile]{TLA+ is \emph{not} a programming language}
+  \begin{columns}[T]
+    \column{0.49\textwidth}
+    \begin{contrast}[height=4.55cm]{tlaGray}{A program (Python)}
+\begin{lstlisting}[language={},style=tiny]
+def withdraw(amount):
+    b = read_balance()
+    if b >= amount:
+        write_balance(b - amount)
+\end{lstlisting}
+      \begin{itemize}
+        \item \alert{Instructions}: the computer obeys them.
+        \item Each run handles \alert{one} amount.
+        \item Runs in production, with real money.
+      \end{itemize}
+    \end{contrast}
+    \column{0.49\textwidth}
+    \begin{contrast}[height=4.55cm]{tlaBlue}{A spec (PlusCal)}
+\begin{lstlisting}[style=tiny]
+with amount \in 1..100 do
+  if balance >= amount then
+    balance := balance - amount;
+  end if; end with;
+\end{lstlisting}
+      \begin{itemize}
+        \item A \alert{description}: what may happen next?
+        \item \code{\in 1..100}: TLC tries \alert{every} amount.
+        \item Is never deployed, only checked.
+      \end{itemize}
+    \end{contrast}
+  \end{columns}
+  \begin{keyidea}
+    Of a program we ask: ``Does it do the job, and fast enough?''\\
+    Of a spec we ask: ``Can this design \alert{ever} go wrong?''
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{TLA+ is \emph{not} a code generator}
+  \tikzset{box/.style={draw=tlaBlue, fill=tlaBlue!6, rounded corners,
+    minimum height=8mm, minimum width=1.7cm, align=center, font=\footnotesize}}
+  \begin{columns}[T]
+    \column{0.49\textwidth}
+    \begin{contrast}[height=3.7cm]{tlaGray}{What you might hope for}
+      \centering
+      \begin{tikzpicture}
+        \node[box] (s) {Spec};
+        \node[box, right=1.9cm of s] (c) {Java, C, \dots};
+        \draw[trans, dashed] (s) -- node[above, font=\scriptsize]{generate}
+          node[tlaRed]{\faTimes} (c);
+      \end{tikzpicture}
+      \begin{itemize}
+        \item Press a button, get the finished system.
+        \item The code is correct because the spec is.
+      \end{itemize}
+    \end{contrast}
+    \column{0.49\textwidth}
+    \begin{contrast}[height=3.7cm]{tlaBlue}{What really happens}
+      \centering
+      \begin{tikzpicture}
+        \node[box] (s) {Spec};
+        \node[box, right=1.9cm of s] (c) {Java, C, \dots};
+        \draw[trans] (s) -- node[above, font=\scriptsize]{you read}
+          node[below, font=\scriptsize]{and write} (c);
+      \end{tikzpicture}
+      \begin{itemize}
+        \item You write the code, with the spec as your plan.
+        \item You can still make mistakes on the way.
+      \end{itemize}
+    \end{contrast}
+  \end{columns}
+  \begin{pitfall}[Do not mix this up]
+    The PlusCal translator \emph{does} generate something: \alert{TLA+} for the model checker.
+    It does not generate code for your product.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}{TLA+ is \emph{not} a replacement for tests}
+  \begin{center}
   \small
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabular}{>{\bfseries}p{2.1cm}p{5.2cm}p{5.2cm}}
+    \toprule
+    & \color{tlaGray}\textbf{Tests} & \color{tlaBlue}\textbf{Model checking a spec} \\
+    \midrule
+    Look at & the \alert{code} & the \alert{design} \\
+    Try & the cases you thought of & every case of a small model \\
+    Find & typos, wrong API calls, crashes & bad orderings, forgotten cases \\
+    Miss & the rare ordering of Alice and Bob & a typo in \texttt{write\_balance} \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item Good design, sloppy code: the tests find the problem, the spec does not.
+    \item Careful code, bad design: the spec finds the problem, the tests rarely do.
+  \end{itemize}
+  \begin{keyidea}
+    Each one catches what the other misses. You need \alert{both}.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{TLA+ \emph{is} a way to find design bugs early}
+  \tikzset{
+    phase/.style={draw=tlaBlue, fill=tlaBlue!6, rounded corners, font=\footnotesize,
+      minimum height=6mm, minimum width=2cm, align=center},
+    found/.style={font=\scriptsize, align=center},
+  }
+  \begin{center}
+  \begin{tikzpicture}[node distance=7mm]
+    \node[phase] (d) {Design};
+    \node[phase, right=2.7cm+7mm of d] (c) {Code};
+    \node[phase, right=of c] (t) {Test};
+    \node[phase, draw=tlaRed, fill=tlaRed!8, right=of t] (p) {Production};
+    \draw[trans] (d) -- (c); \draw[trans] (c) -- (t); \draw[trans] (t) -- (p);
+    \node[found, tlaRed, below=1mm of p] {\faBug\ found here};
+    \draw[trans, tlaRed] (p.north) -- ++(0,0.25) -| node[pos=0.25, above, found]
+      {back to the start: new design, new code, new tests} (d.north);
+    \node[font=\small\bfseries, anchor=south west] at ([yshift=6mm]d.north west) {Without a spec};
+
+    \node[phase, below=1.75cm of d] (d2) {Design};
+    \node[phase, draw=tlaGreen, fill=tlaGreen!8, right=of d2] (s2) {Spec + TLC};
+    \node[phase] (c2) at (c |- d2) {Code};
+    \node[phase, right=of c2] (t2) {Test};
+    \node[phase, right=of t2] (p2) {Production};
+    \draw[trans] (d2) -- (s2); \draw[trans] (s2) -- (c2);
+    \draw[trans] (c2) -- (t2); \draw[trans] (t2) -- (p2);
+    \node[found, tlaGreen, below=1mm of s2] {\faBug\ found here};
+    \draw[trans, tlaGreen] (s2.north) -- ++(0,0.25) -| node[pos=0.25, above, found]
+      {change a few lines} (d2.north);
+    \node[font=\small\bfseries, anchor=south west] at ([yshift=6mm]d2.north west) {With a spec};
+  \end{tikzpicture}
+  \end{center}
+  \begin{keyidea}
+    It is the same bug both times. Found early, you fix \alert{a page of text}, not a running system.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{Design bug, example 1: one fork, one knife}
+  \tikzset{
+    act/.style={draw=tlaBlue, fill=tlaBlue!6, rounded corners=2pt, font=\scriptsize,
+      minimum height=6mm, align=center},
+    stuck/.style={act, draw=tlaRed, fill=tlaRed!8},
+  }
+  Ann and Ben sit at a table with only \alert{one} fork and \alert{one} knife.
+  \begin{columns}[T]
+    \column{0.42\textwidth}
+    \begin{contrast}{tlaGray}{The design}
+      To eat, each person:
+      \begin{enumerate}
+        \item takes one item, whichever is free,
+        \item waits for the other item,
+        \item eats and puts both back.
+      \end{enumerate}
+    \end{contrast}
+    \column{0.56\textwidth}
+    \centering
+    {\small\no\ \textbf{A run nobody thought of}}\\[0.4em]
+    \begin{tikzpicture}
+      \foreach \y/\n in {1.3/Ann, 0/Ben} {
+        \draw[tlaGray!50, thin] (0,\y) -- (7,\y);
+        \node[font=\scriptsize\bfseries, anchor=east] at (0,\y) {\n};
+      }
+      \node[act, minimum width=1.5cm] at (0.9,1.3) {takes fork};
+      \node[act, minimum width=1.5cm] at (2.1,0) {takes knife};
+      \node[stuck, minimum width=3.6cm] at (5.1,1.3) {waits for the knife \dots};
+      \node[stuck, minimum width=3.6cm] at (5.1,0) {waits for the fork \dots};
+      \draw[trans, tlaRed] (4.5,1) -- (4.5,0.3);
+      \draw[trans, tlaRed] (5.7,0.3) -- (5.7,1);
+      \draw[trans, thin] (0,-0.6) -- (7,-0.6)
+        node[pos=0, left, font=\scriptsize\itshape] {time};
+    \end{tikzpicture}
+
+    \small Each one waits for the other. Nobody ever eats.
+  \end{columns}
+  \medskip
+  \begin{columns}[T]
+    \column{0.49\textwidth}
+    \begin{contrast}[height=1.75cm]{tlaGreen}{The fix, still on paper}
+      Everybody takes the \textbf{fork first}. Whoever has the fork
+      will also get the knife.
+    \end{contrast}
+    \column{0.49\textwidth}
+    \begin{contrast}[height=1.75cm]{tlaBlue}{\faKey\ The question to ask}
+      Can everybody get \alert{stuck}? Each rule on its own sounds fine; only together do they fail.
+    \end{contrast}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Design bug, example 2: paying twice}
+  \tikzset{
+    act/.style={draw=tlaBlue, fill=tlaBlue!6, rounded corners=2pt, font=\scriptsize,
+      minimum height=6mm, align=center},
+    stuck/.style={act, draw=tlaRed, fill=tlaRed!8},
+    msg/.style={font=\scriptsize\itshape, fill=black!2, inner sep=1pt},
+  }
+  You pay 50 CHF in an online shop with your phone. The network is \alert{unreliable}.
+  \begin{columns}[T]
+    \column{0.42\textwidth}
+    \begin{contrast}{tlaGray}{The design}
+      \begin{enumerate}
+        \item The phone sends ``pay 50''.
+        \item The shop takes 50 and replies ``OK''.
+        \item No reply after 10 seconds? The phone sends ``pay 50'' again.
+      \end{enumerate}
+    \end{contrast}
+    \column{0.56\textwidth}
+    \centering
+    {\small\no\ \textbf{A run nobody thought of}}\\[0.4em]
+    \begin{tikzpicture}
+      \foreach \y/\n in {1.6/Phone, 0/Shop} {
+        \draw[tlaGray!50, thin] (0,\y) -- (6.65,\y);
+        \node[font=\scriptsize\bfseries, anchor=east] at (0,\y) {\n};
+      }
+      \node[act] (p1) at (0.6,1.6) {sends};
+      \node[act] (s1) at (2,0) {takes 50};
+      \node[act] (p2) at (4.6,1.6) {no reply: sends again};
+      \node[stuck] (s2) at (6.1,0) {takes 50};
+      \draw[trans] (p1) -- node[msg] {pay 50} (s1);
+      \draw[trans, dashed, tlaRed] (s1) -- node[msg, pos=0.45] {OK} (2.9,1.0)
+        node[above, inner sep=1pt] {\faTimes};
+      \node[font=\scriptsize, tlaRed, anchor=west] at (3.1,0.95) {lost};
+      \draw[trans] (p2) -- node[msg] {pay 50} (s2);
+      \draw[trans, thin] (0,-0.6) -- (6.65,-0.6)
+        node[pos=0, left, font=\scriptsize\itshape] {time};
+    \end{tikzpicture}
+
+    \small You paid 100 CHF for one order.
+  \end{columns}
+  \medskip
+  \begin{columns}[T]
+    \column{0.49\textwidth}
+    \begin{contrast}[height=2.1cm]{tlaGreen}{The fix, still on paper}
+      Every order gets a \textbf{number}. If the shop has already been paid for
+      that number, it only replies ``OK''.
+    \end{contrast}
+    \column{0.49\textwidth}
+    \begin{contrast}[height=2.1cm]{tlaBlue}{\faKey\ The question to ask}
+      What if a message gets \alert{lost}? The design thought of a lost \emph{request}, but not of a lost \emph{reply}.
+    \end{contrast}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{TLA+ \emph{is} precise documentation}
+  \begin{columns}[T]
+    \column{0.49\textwidth}
+    \begin{contrast}[height=4.7cm]{tlaGray}{In plain language}
+      ``Customers cannot withdraw more than their balance.''
+      \medskip
+
+      Every reader fills the gaps differently:
+      \begin{itemize}
+        \item May I withdraw \emph{exactly} the balance?
+        \item Can someone else withdraw between the check and the payout?
+        \item Too little money: refuse, or wait?
+      \end{itemize}
+    \end{contrast}
+    \column{0.49\textwidth}
+    \begin{contrast}[height=4.7cm]{tlaBlue}{In PlusCal}
+\begin{lstlisting}[style=tiny]
+Withdraw:
+  await amount <= balance;
+  balance := balance - amount;
+\end{lstlisting}
+      The spec has to choose:
+      \begin{itemize}
+        \item Yes: \code{<=}, not \code{<}.
+        \item No: \texttt{Withdraw} is \alert{one} indivisible step.
+        \item Wait: that is what \code{await} says.
+      \end{itemize}
+    \end{contrast}
+  \end{columns}
+  \medskip
+  {\small
+  And unlike a text document, a spec can be \alert{checked} by a tool.
   Used in industry for e.g.\ storage and database replication protocols
-  (Amazon Web Services, Microsoft Azure Cosmos DB, MongoDB, Elasticsearch, \dots).
+  (Amazon Web Services, Microsoft Azure Cosmos DB, MongoDB, Elasticsearch, \dots).\par}
 \end{frame}
 
 \begin{frame}{Setting up your tools}
@@ -464,7 +808,7 @@ Assertion failed ... light = "off"                       (abridged)
     \begin{itemize}
       \item Design bugs hide in rare orderings and rare inputs; tests rarely find them.
       \item \textbf{State} = snapshot of variables; \textbf{behaviour} = sequence of states.
-      \item \textbf{Invariant} = must hold in every reachable state.
+      \item \textbf{Property} = what we want to be true; \textbf{invariant} = true in every reachable state.
       \item PlusCal (pseudocode) $\to$ TLA+ (math) $\to$ TLC (checks all behaviours).
       \item An error trace is a step-by-step recipe for the bug.
     \end{itemize}

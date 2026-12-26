@@ -161,8 +161,39 @@ end algorithm; *)
 \end{lstlisting}
   \begin{itemize}
     \item The two boolean values are written \code{TRUE} and \code{FALSE} (capitals).
-    \item A comparison \emph{is} a value: you can store it, \code{sunny = TRUE}, and test it, \code{if sunny then}.
+    \item Every comparison has a \alert{result}: \code{TRUE} or \code{FALSE}. We can store it (next slide).
     \item ``and'', ``or'', ``not'': \code{/\}, \code{\/}, \code{~} --- we use them properly in lecture 3.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Keeping the result of a comparison}
+  \code{3 + 4} has the result \code{7}. In the same way, \code{25 > 20} has the result \code{TRUE}.
+  \begin{columns}[c]
+    \column{0.44\textwidth}
+\begin{lstlisting}[style=small]
+variables
+  temp = 25,
+  warm = FALSE;
+...
+  Compare:
+(@\hlline{tlaOrange!20}@)    warm := temp > 20;
+  Decide:
+(@\hlline{tlaOrange!20}@)    if warm then
+      advice := "t-shirt";
+    end if;
+\end{lstlisting}
+    \column{0.52\textwidth}
+    \centering
+    \textbf{Reading the first orange line}\\[0.8em]
+    {\large$\texttt{warm := }
+      \underbrace{\underbrace{\texttt{temp}}_{\textstyle\texttt{25}}\texttt{ > 20}}
+        _{\textstyle\color{tlaGreen}\texttt{TRUE}}$}\\[1em]
+    \small So \texttt{warm} becomes \texttt{TRUE}.\\[0.3em]
+    All of this happens \alert{inside one step}.
+  \end{columns}
+  \begin{itemize}
+    \item \code{warm} is \code{TRUE} or \code{FALSE}: just what an \code{if} needs.
+    \item \code{if warm = TRUE then} is the same, only longer.
   \end{itemize}
 \end{frame}
 
@@ -234,32 +265,36 @@ TRUE        order and duplicates do not matter
 \end{frame}
 
 \begin{frame}[fragile]{Sequences: an ordered list}
-  \specfile{EvalSequences.tla}\qquad with \code{letters = <<"a", "b", "c">>}
+  A sequence is written between double angle brackets, \code{<<} and \code{>>}:
 \begin{lstlisting}
-letters[1]                 (@$\Rightarrow$@)  "a"          the FIRST element is [1]
-letters[3]                 (@$\Rightarrow$@)  "c"
-Len(letters)               (@$\Rightarrow$@)  3
-<<>>                                        the empty sequence
-<<1, 2>> = <<2, 1>>        (@$\Rightarrow$@)  FALSE        order matters
-<<1, 1>> = <<1>>           (@$\Rightarrow$@)  FALSE        duplicates matter
+letters = <<"a", "b", "c">>
+\end{lstlisting}
+  What can we ask about it?
+\begin{lstlisting}
+letters[1]              (@$\Rightarrow$@)  "a"       (@\normalfont\small\color{tlaGray}the first element is number 1@)
+letters[3]              (@$\Rightarrow$@)  "c"
+Len(letters)            (@$\Rightarrow$@)  3         (@\normalfont\small\color{tlaGray}the length@)
+<<1, 2>> = <<2, 1>>     (@$\Rightarrow$@)  FALSE     (@\normalfont\small\color{tlaGray}order matters@)
+<<1, 1>> = <<1>>        (@$\Rightarrow$@)  FALSE     (@\normalfont\small\color{tlaGray}duplicates matter@)
 \end{lstlisting}
   \begin{itemize}
-    \item Written with double angle brackets \code{<<} \dots\ \code{>>}.
-    \item Need \code{EXTENDS Sequences} for \code{Len} and friends.
+    \item The empty sequence is \code{<<>>}: nothing between the brackets.
+    \item \code{Len} and friends need \code{EXTENDS Sequences}.
   \end{itemize}
+  \specfile{EvalSequences.tla}
 \end{frame}
 
 \begin{frame}[fragile]{Sequences: the useful operators}
 \begin{lstlisting}
-Append(letters, "d")       (@$\Rightarrow$@)  <<"a", "b", "c", "d">>     add at the end
-Head(letters)              (@$\Rightarrow$@)  "a"                        first element
-Tail(letters)              (@$\Rightarrow$@)  <<"b", "c">>               all but the first
-<<1, 2>> \o <<3, 4>>       (@$\Rightarrow$@)  <<1, 2, 3, 4>>             glue together
+Append(letters, "d")    (@$\Rightarrow$@)  <<"a", "b", "c", "d">>   (@\normalfont\small\color{tlaGray}add at the end@)
+Head(letters)           (@$\Rightarrow$@)  "a"                      (@\normalfont\small\color{tlaGray}first element@)
+Tail(letters)           (@$\Rightarrow$@)  <<"b", "c">>             (@\normalfont\small\color{tlaGray}all but the first@)
+<<1, 2>> \o <<3, 4>>    (@$\Rightarrow$@)  <<1, 2, 3, 4>>           (@\normalfont\small\color{tlaGray}glue together@)
 \end{lstlisting}
   \begin{keyidea}
     These are \alert{values}, not commands. \texttt{Append(letters, "d")} does \emph{not}
     change \texttt{letters} --- just like \texttt{x + 1} does not change \texttt{x}.
-    To change the variable:\quad \texttt{letters := Append(letters, "d");}
+    \\[0.3em]To change the variable:\quad \texttt{letters := Append(letters, "d");}
   \end{keyidea}
   \small Queue in one line: join at the back with \texttt{Append}, leave at the front with \texttt{Tail}.
 \end{frame}
@@ -289,51 +324,72 @@ letters[0]   \* error!
   \end{pitfall}
 \end{frame}
 
-\begin{frame}[fragile]{Tuples: short sequences of mixed values}
-  A tuple is just a sequence --- used for ``a few values that belong together''.
+\begin{frame}[fragile]{Tuple or sequence? Two words, one thing}
+  For TLA+ there is \alert{no difference}. The word only tells the reader what we mean:
+  \begin{columns}[T]
+    \column{0.49\textwidth}
+    \begin{tcolorbox}[lecbox, colback=tlaBlue!5, colframe=tlaBlue, height=2.5cm,
+        title={We say \emph{tuple}}]
+      a few values that belong together\\[0.2em]
+      \texttt{<{}<"Alice", 42>{}>}\\[0.2em]
+      Fixed length: here always two values.
+    \end{tcolorbox}
+    \column{0.49\textwidth}
+    \begin{tcolorbox}[lecbox, colback=tlaGreen!5, colframe=tlaGreen, height=2.5cm,
+        title={We say \emph{sequence}}]
+      a list of similar things, like a queue\\[0.2em]
+      \texttt{<{}<"Alice", "Bob", "Carol">{}>}\\[0.2em]
+      Any length: can grow and shrink.
+    \end{tcolorbox}
+  \end{columns}
+  \medskip
 \begin{lstlisting}
 person = <<"Alice", 42>>
-person[1]                  (@$\Rightarrow$@)  "Alice"
 person[2]                  (@$\Rightarrow$@)  42
+Len(person)                (@$\Rightarrow$@)  2       (@\normalfont\small\color{tlaGray}sequence operators work on tuples too@)
 \end{lstlisting}
   \begin{itemize}
-    \item You have already seen tuples in TLC traces: \code{amount = <<3, 4>>} (lecture 1).
-    \item Drawback: what was \code{person[2]} again? Age? Room number?
-          $\to$ Better: give the parts \alert{names}. Next slide.
+    \item You have seen a tuple in a TLC trace: \code{amount = <<3, 4>>} (lecture 1).
+    \item What was \code{person[2]} again? Age? Room number? Better: \alert{names}. Next slide.
   \end{itemize}
 \end{frame}
 
 \begin{frame}[fragile]{Structures: values with named fields}
-  \specfile{EvalStructures.tla}\qquad with \code{apple = [name |-> "apple", price |-> 2]}
+  With \code{person[2]} we had to remember what place 2 means. So let us give each value a \alert{name}:
+  \begin{center}
+    $\texttt{person = [ }
+      \underbrace{\texttt{name |-> "Alice"}}_{\textstyle\text{\small the name is Alice}}
+      \texttt{, }
+      \underbrace{\texttt{age |-> 42}}_{\textstyle\text{\small the age is 42}}
+      \texttt{ ]}$
+  \end{center}
+  This is a \textbf{structure}. \code{name} and \code{age} are its \textbf{fields}. Read \code{|->} as ``is''.
 \begin{lstlisting}
-apple.name                 (@$\Rightarrow$@)  "apple"
-apple.price                (@$\Rightarrow$@)  2
-apple = [price |-> 2, name |-> "apple"]     (@$\Rightarrow$@)  TRUE   (field order)
+person.name        (@$\Rightarrow$@)  "Alice"
+person.age         (@$\Rightarrow$@)  42          (@\normalfont\small\color{tlaGray}no more guessing@)
 \end{lstlisting}
   \begin{itemize}
-    \item \code{[field |-> value, ...]} builds a structure. Read \code{|->} as ``maps to''.
-    \item \code{r.field} reads a field. Like a \texttt{struct} in C, or a dict in Python.
-    \item PlusCal can change \alert{one field}: \code{apple.price := 3;}
+    \item The order of the fields does \alert{not} matter: we ask by name, not by place.
+    \item PlusCal can change one field: \code{person.age := 43;}
+    \item Similar to a \texttt{struct} in C or a \texttt{dataclass} in Python.
   \end{itemize}
+  \specfile{EvalStructures.tla} {\footnotesize\color{tlaGray}(the same with an apple and its price)}
 \end{frame}
 
 \begin{frame}[fragile]{Putting it together: a shopping cart}
-  \specfile{ShoppingCart.tla}
+  A shopping cart is a \alert{sequence} of things to buy. Each thing is a \alert{structure} with a name and a price:
 \begin{lstlisting}[style=small]
-variables
-  cart = << [name |-> "apple", price |-> 2],
-            [name |-> "bread", price |-> 3],
-            [name |-> "milk",  price |-> 1] >>,
-  total = 0,
-  i = 1;
+cart = << [name |-> "apple", price |-> 2],
+          [name |-> "bread", price |-> 3],
+          [name |-> "milk",  price |-> 1] >>
 \end{lstlisting}
 \begin{lstlisting}
-cart[2]                    (@$\Rightarrow$@)  [name |-> "bread", price |-> 3]
-cart[2].name               (@$\Rightarrow$@)  "bread"
-cart[1].price + cart[2].price              (@$\Rightarrow$@)  5
-Len(cart)                  (@$\Rightarrow$@)  3
+cart[2]                         (@$\Rightarrow$@)  [name |-> "bread", price |-> 3]
+cart[2].name                    (@$\Rightarrow$@)  "bread"
+cart[1].price + cart[2].price   (@$\Rightarrow$@)  5
+Len(cart)                       (@$\Rightarrow$@)  3
 \end{lstlisting}
-  \small A sequence of structures: the most common shape of data in specs. We will finish this example soon.
+  Read \code{cart[2].name} from left to right: take the cart, then thing number 2, then its name.
 \end{frame}
 
 \begin{frame}{ASCII vs.\ pretty-printed}
@@ -407,20 +463,79 @@ CountOK == count \in 0..3
     \column{0.45\textwidth}
     \begin{itemize}
       \item \code{while} \emph{cond} \code{do} \dots\ \code{end while;}
-      \item each round of the loop = one step (the label \code{Count})
-      \item \code{CountOK} holds in all 5 states: count = 0, 1, 2, 3 and then ``Done''.
+      \item each round of the loop = one step. Why? Next slide.
+      \item \code{CountOK} holds in all 5 states: count = 0, 1, 2, 3 and then finished. (\code{pc}? Coming up!)
     \end{itemize}
   \end{columns}
   \begin{center}
-  \begin{tikzpicture}[node distance=6mm]
-    \node[snap] (a) {count = 0};
-    \node[snap, right=of a] (b) {count = 1};
-    \node[snap, right=of b] (c) {count = 2};
-    \node[snap, right=of c] (d) {count = 3};
+  \begin{tikzpicture}[node distance=5mm, every node/.append style={font=\ttfamily\scriptsize}]
+    \node[snap] (a) {count = 0\\pc = "Count"};
+    \node[snap, right=of a] (b) {count = 1\\pc = "Count"};
+    \node[snap, right=of b] (c) {count = 2\\pc = "Count"};
+    \node[snap, right=of c] (d) {count = 3\\pc = "Count"};
     \node[snap, right=of d] (e) {count = 3\\pc = "Done"};
     \draw[trans] (a)--(b); \draw[trans] (b)--(c); \draw[trans] (c)--(d); \draw[trans] (d)--(e);
   \end{tikzpicture}
   \end{center}
+\end{frame}
+
+\begin{frame}{One label, but four steps?}
+  A step goes from one label to the next label. After \texttt{end while;} the loop
+  \alert{jumps back} up, so the next label is \texttt{Count} again!
+  \begin{columns}[c]
+    \column{0.46\textwidth}
+    \centering
+    \begin{tikzpicture}[ln/.style={anchor=west, font=\ttfamily\small, inner sep=2pt}]
+      \node[ln, fill=tlaOrange!20] (l) at (0,0) {Count:};
+      \node[ln] (w) at (0.4,-0.6) {while count < 3 do};
+      \node[ln] (x) at (0.8,-1.2) {count := count + 1;};
+      \node[ln] (z) at (0.4,-1.8) {end while;};
+      \draw[trans, tlaOrange] (z.west) -- ++(-0.9,0) |- (l.west);
+      \node[font=\scriptsize, tlaOrange, anchor=north west] at (-0.6,-2.1)
+        {back to \texttt{Count}: a new step begins};
+    \end{tikzpicture}
+    \column{0.5\textwidth}
+    \centering\small
+    \begin{tabular}{clc}
+      \toprule
+      Step & \texttt{count < 3}? & \texttt{count} \\
+      \midrule
+      1 & \texttt{0 < 3} yes & $0 \to 1$ \\
+      2 & \texttt{1 < 3} yes & $1 \to 2$ \\
+      3 & \texttt{2 < 3} yes & $2 \to 3$ \\
+      4 & \texttt{3 < 3} no: leave the loop & stays 3 \\
+      \bottomrule
+    \end{tabular}
+  \end{columns}
+  \begin{analogy}
+    The label is the start line of a running track. There is only \emph{one} line,
+    but you cross it in \emph{every} lap.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}{\texttt{pc}: the bookmark}
+  \texttt{pc} (``program counter'') holds the label where the algorithm \alert{continues next}.
+  \begin{center}
+  \small
+  \begin{tabular}{ccll}
+    \toprule
+    State & \texttt{count} & \texttt{pc} & What comes next? \\
+    \midrule
+    1 & 0 & \texttt{"Count"} & go to \texttt{Count}: \texttt{0 < 3}, add 1 \\
+    2 & 1 & \texttt{"Count"} & go to \texttt{Count}: \texttt{1 < 3}, add 1 \\
+    3 & 2 & \texttt{"Count"} & go to \texttt{Count}: \texttt{2 < 3}, add 1 \\
+    4 & \alert{3} & \texttt{"Count"} & go to \texttt{Count}: \texttt{3 < 3} is false, leave the loop \\
+    5 & \alert{3} & \alert{\texttt{"Done"}} & nothing: the algorithm is finished \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item States 4 and 5 have the same \texttt{count}. Only \texttt{pc} tells them apart.
+    \item You write neither \texttt{pc} nor \texttt{"Done"}: the PlusCal translator adds them.
+  \end{itemize}
+  \begin{analogy}
+    A bookmark says where to continue reading. \texttt{"Done"} means: the book is finished.
+  \end{analogy}
 \end{frame}
 
 \begin{frame}[fragile]{\texttt{if} / \texttt{elsif} / \texttt{else}, and \texttt{skip}}
@@ -496,12 +611,11 @@ begin
   \end{columns}
 \end{frame}
 
-\begin{frame}[fragile]{\texttt{assert}, and finishing the shopping cart}
-  \specfile{ShoppingCart.tla}
+\begin{frame}[fragile]{Back to the shopping cart: what does it all cost?}
+  The same cart as before. A loop adds up the prices, from \code{total = 0} and \code{i = 1}:
   \begin{columns}[T]
     \column{0.52\textwidth}
 \begin{lstlisting}[style=small]
-begin
   Discount:
     cart[3].price := 0;  \* free milk
   Sum:
@@ -511,7 +625,6 @@ begin
     end while;
   Check:
     assert total = 5;
-end algorithm; *)
 \end{lstlisting}
     \column{0.45\textwidth}
     \begin{itemize}\small
@@ -520,7 +633,7 @@ end algorithm; *)
       \item Needs \code{EXTENDS TLC}.
     \end{itemize}
   \end{columns}
-  \begin{tryit}
+  \begin{tryit}[Try it yourself: specs/ShoppingCart.tla]
     Remove the \texttt{Discount} step. What is \texttt{total} now? Fix the \texttt{assert} and check.
   \end{tryit}
 \end{frame}
@@ -539,8 +652,11 @@ end algorithm; *)
   \begin{columns}[c]
     \column{0.55\textwidth}
     \begin{analogy}
-      A label is a ``photo point'' on a film strip: between two photos, a lot may happen,
-      but the film only shows the photos.
+      You take a photo of your room, then \emph{paint the wall} and \emph{move the sofa},
+      then take the next photo. The photos show before and after,
+      \alert{never} the half-painted wall.\\[0.3em]
+      Label = take a photo.\\
+      Statements = the work between two photos.
     \end{analogy}
     \column{0.4\textwidth}
     \small
@@ -554,7 +670,8 @@ end algorithm; *)
 \end{frame}
 
 \begin{frame}[fragile]{One step or two? A click counter}
-  A web page counts clicks \emph{and} keeps a log of them. Invariant: \code{Len(log) = count}.
+  A web page counts clicks \emph{and} keeps a log of them. The log must always have as many entries
+  as the counter says.
   \begin{columns}[T]
     \column{0.48\textwidth}
     \specfile{ClickOneStep.tla}
@@ -562,8 +679,11 @@ end algorithm; *)
   Click:
     while count < 2 do
       count := count + 1;
+
       log := Append(log, "click");
     end while;
+...
+LogMatches == Len(log) = count
 \end{lstlisting}
     \centering \yes\ TLC: no error
     \column{0.48\textwidth}
@@ -575,8 +695,10 @@ end algorithm; *)
   Log:
       log := Append(log, "click");
     end while;
+...
+LogMatches == Len(log) = count
 \end{lstlisting}
-    \centering \no\ TLC: \code{LogMatches} violated
+    \centering \no\ TLC: \code{LogMatches} is violated
   \end{columns}
   \vspace{0.3em}
   \small Same statements, same order. Only the labels differ.
@@ -606,7 +728,7 @@ State 2: <Click>               count = 1   log = <<>>            (abridged)
 \begin{frame}{The basic label rules}
   \begin{enumerate}
     \item The \alert{first statement} after \texttt{begin} needs a label.
-    \item Every \texttt{while} needs a label (each round of the loop starts a new step).
+    \item Every \texttt{while} needs a label: the loop jumps back to it after each round.
     \item If an \texttt{if} or \texttt{either} contains a label inside, the statement
           \alert{after} it needs a label.
     \item A variable can be assigned \alert{at most once} per step.
@@ -743,6 +865,51 @@ Assertion failed ... d1 + d2 /= 12                       (abridged)
   \end{itemize}
 \end{frame}
 
+\begin{frame}[fragile]{\texttt{either} / \texttt{or}: one state, several next states}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{\texttt{if}: the state decides}
+\begin{lstlisting}[style=small]
+if water >= 2 then
+  water := water - 2;
+else
+  water := 5;       \* refill
+end if;
+\end{lstlisting}
+    \centering
+    \begin{tikzpicture}
+      \node[snap] (a) at (0,0) {water = 5};
+      \node[snap] (b) at (3.4,0) {water = 3};
+      \draw[trans] (a) -- (b);
+      \path (0,0.62) (0,-0.62);
+    \end{tikzpicture}
+
+    \small \texttt{5 >= 2}, so there is only \alert{one} arrow.
+    \column{0.48\textwidth}
+    \textbf{\texttt{either}: the choice is open}
+\begin{lstlisting}[style=small]
+either
+  water := water - 1;  \* espresso
+or
+  water := water - 2;  \* lungo
+end either;
+\end{lstlisting}
+    \centering
+    \begin{tikzpicture}
+      \node[snap] (a) at (0,0) {water = 5};
+      \node[snap] (b) at (3.4,0.4) {water = 4};
+      \node[snap] (c) at (3.4,-0.4) {water = 3};
+      \draw[trans] (a.east) -- node[above, font=\scriptsize, sloped]{espresso} (b.west);
+      \draw[trans] (a.east) -- node[below, font=\scriptsize, sloped]{lungo} (c.west);
+    \end{tikzpicture}
+
+    \small Nothing in the state decides: \alert{two} arrows.
+  \end{columns}
+  \begin{keyidea}
+    One run takes \alert{one} branch, never both. TLC follows \alert{every} arrow, so it checks all runs.
+  \end{keyidea}
+\end{frame}
+
 \begin{frame}[fragile]{\texttt{either} / \texttt{or}: a coffee machine}
   \specfile{CoffeeMachine.tla}\quad
   Tank: 5 units of water. Three customers; espresso uses 1, lungo uses 2.
@@ -773,6 +940,32 @@ EnoughWater == water >= 0
   \end{columns}
 \end{frame}
 
+\begin{frame}{The coffee machine as a map of states}
+  \begin{center}
+  \begin{tikzpicture}[x=3.9cm, y=0.74cm,
+      es/.style={trans, tlaBlue}, lu/.style={trans, tlaOrange},
+      lb/.style={midway, sloped, fill=black!2, inner sep=1pt, font=\fontsize{6.5}{7}\selectfont}]
+    \foreach \c/\t in {0/start, 1/after 1 cup, 2/after 2 cups, 3/after 3 cups}
+      \node[font=\scriptsize\bfseries, tlaGray] at (\c,5.95) {\t};
+    \node[snap] (s05) at (0,5) {water = 5};
+    \foreach \w in {4,3} \node[snap] (s1\w) at (1,\w) {water = \w};
+    \foreach \w in {3,2,1} \node[snap] (s2\w) at (2,\w) {water = \w};
+    \foreach \w in {2,1,0} \node[snap] (s3\w) at (3,\w) {water = \w};
+    \node[badsnap] (s3m) at (3,-1) {water = -1};
+    \draw[es] (s05.east) -- node[lb]{espresso} (s14.west);  \draw[lu, very thick] (s05.east) -- node[lb]{lungo} (s13.west);
+    \draw[es] (s14.east) -- node[lb]{espresso} (s23.west);  \draw[lu] (s14.east) -- node[lb]{lungo} (s22.west);
+    \draw[es] (s13.east) -- node[lb]{espresso} (s22.west);  \draw[lu, very thick] (s13.east) -- node[lb]{lungo} (s21.west);
+    \draw[es] (s23.east) -- node[lb]{espresso} (s32.west);  \draw[lu] (s23.east) -- node[lb]{lungo} (s31.west);
+    \draw[es] (s22.east) -- node[lb]{espresso} (s31.west);  \draw[lu] (s22.east) -- node[lb]{lungo} (s30.west);
+    \draw[es] (s21.east) -- node[lb]{espresso} (s30.west);  \draw[lu, very thick] (s21.east) -- node[lb]{lungo} (s3m.west);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item One path from left to right = one behaviour. There are $2 \times 2 \times 2 = 8$ paths.
+    \item Only one path (thick) reaches a bad state: lungo, lungo, lungo.
+  \end{itemize}
+\end{frame}
+
 \begin{frame}[fragile]{The coffee machine: what TLC says}
 \begin{lstlisting}[style=tlc]
 Error: Invariant EnoughWater is violated.
@@ -799,7 +992,7 @@ State 4: <Serve>               water = -1   cups = 3       (abridged)
 \end{frame}
 
 \begin{frame}[fragile]{\texttt{with}: pick a value}
-  \specfile{ShoppingBudget.tla}\quad Any two items; budget 5 CHF: \code{WithinBudget == total <= 5}
+  \specfile{ShoppingBudget.tla}\quad We buy any two items, for 5 CHF at most.
 \begin{lstlisting}[style=tiny]
 variables cart = <<>>, total = 0;
 begin
@@ -812,11 +1005,50 @@ begin
         total := total + item.price;
       end with;
     end while;
+...
+WithinBudget == total <= 5
 \end{lstlisting}
+  \small \code{with x \in S do} \dots\ \code{end with;} picks \alert{any} \code{x} from \code{S}.
+  TLC tries them all. \code{x} only exists inside the \code{with}.
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{with} as a map of states: one arrow per element}
+  \begin{center}
+  \begin{tikzpicture}[
+      st/.style={snap, font=\ttfamily\fontsize{7.5}{9}\selectfont, inner sep=2.5pt},
+      lb/.style={midway, sloped, fill=black!2, inner sep=1pt, font=\fontsize{6.5}{7}\selectfont}]
+    \node[st] (r) at (0,0) {cart = <{}<>{}>\\total = 0};
+    \node[st] (m0) at (4.6,1.53) {<{}<"apple">{}>, total = 1};
+    \node[st, anchor=west] (l00) at (8.2,2.04) {<{}<"apple", "apple">{}>, total = 2};
+    \node[st, anchor=west] (l01) at (8.2,1.53) {<{}<"apple", "bread">{}>, total = 3};
+    \node[st, anchor=west] (l02) at (8.2,1.02) {<{}<"apple", "cheese">{}>, total = 4};
+    \node[st] (m1) at (4.6,0.00) {<{}<"bread">{}>, total = 2};
+    \node[st, anchor=west] (l10) at (8.2,0.51) {<{}<"bread", "apple">{}>, total = 3};
+    \node[st, anchor=west] (l11) at (8.2,0.00) {<{}<"bread", "bread">{}>, total = 4};
+    \node[st, anchor=west] (l12) at (8.2,-0.51) {<{}<"bread", "cheese">{}>, total = 5};
+    \node[st] (m2) at (4.6,-1.53) {<{}<"cheese">{}>, total = 3};
+    \node[st, anchor=west] (l20) at (8.2,-1.02) {<{}<"cheese", "apple">{}>, total = 4};
+    \node[st, anchor=west] (l21) at (8.2,-1.53) {<{}<"cheese", "bread">{}>, total = 5};
+    \node[st, draw=tlaRed, fill=tlaRed!8, anchor=west] (l22) at (8.2,-2.04) {<{}<"cheese", "cheese">{}>, total = 6};
+    \draw[trans] (r.east) -- node[lb]{apple} (m0.west);
+    \draw[trans] (r.east) -- node[lb]{bread} (m1.west);
+    \draw[trans, tlaOrange, very thick] (r.east) -- node[lb]{cheese} (m2.west);
+    \draw[trans] (m0.east) -- node[lb]{apple} (l00.west);
+    \draw[trans] (m0.east) -- node[lb]{bread} (l01.west);
+    \draw[trans] (m0.east) -- node[lb]{cheese} (l02.west);
+    \draw[trans] (m1.east) -- node[lb]{apple} (l10.west);
+    \draw[trans] (m1.east) -- node[lb]{bread} (l11.west);
+    \draw[trans] (m1.east) -- node[lb]{cheese} (l12.west);
+    \draw[trans] (m2.east) -- node[lb]{apple} (l20.west);
+    \draw[trans] (m2.east) -- node[lb]{bread} (l21.west);
+    \draw[trans, tlaOrange, very thick] (m2.east) -- node[lb]{cheese} (l22.west);
+  \end{tikzpicture}
+  \end{center}
   \begin{itemize}
-    \item \code{with x \in S do} \dots\ \code{end with;} --- choose \alert{any} \code{x} from \code{S},
-          run the body with it. TLC tries every \code{x}.
-          \code{x} only exists inside the \code{with}.
+    \item \code{with item \in S} is like an \code{either} with one branch for \alert{each} element of \code{S}.
+    \item Three elements, so three arrows. Two rounds: $3 \times 3 = 9$ paths, one of them bad.
+    \item ``Apple, then bread'' and ``bread, then apple'' both cost 3. Still, they are
+          \alert{two different states}, because \code{cart} is different.
   \end{itemize}
 \end{frame}
 
@@ -853,7 +1085,7 @@ State 3: <Shop>                cart = <<"cheese", "cheese">>  total = 6
   \specfile{QueueAtCounter.tla}\quad Three customers, one clerk, room for 2 waiting people.
   \begin{columns}[T]
     \column{0.6\textwidth}
-\begin{lstlisting}[style=tiny]
+\begin{lstlisting}[style=tiny,basicstyle=\ttfamily\fontsize{7.5}{8.6}\selectfont]
 variables queue = <<>>, arrived = 0, served = 0;
 begin
   Office:
@@ -870,6 +1102,8 @@ begin
         end if;
       end either;
     end while;
+...
+RoomToWait == Len(queue) <= 2
 \end{lstlisting}
     \column{0.37\textwidth}
     \small
@@ -878,9 +1112,52 @@ begin
       \item \code{Tail}: the front customer leaves.
       \item \code{either}: arrival \emph{or} service --- whichever comes next.
       \item If a branch's \code{if} is false, that branch does nothing.
-      \item Invariant:\\ \code{RoomToWait ==}\\ \code{  Len(queue) <= 2}
     \end{itemize}
   \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{The queue as a map of states}
+  \begin{center}
+  \begin{tikzpicture}[x=3.2cm, y=1.12cm,
+      hd/.style={font=\scriptsize\ttfamily, tlaGray},
+      lb/.style={midway, font=\scriptsize, inner sep=2pt}]
+    \node[hd] at (0,0.62) {arrived = 0};
+    \node[hd, anchor=east] at (-0.38,0) {served = 0};
+    \node[hd] at (1,0.62) {arrived = 1};
+    \node[hd, anchor=east] at (-0.38,-1) {served = 1};
+    \node[hd] at (2,0.62) {arrived = 2};
+    \node[hd, anchor=east] at (-0.38,-2) {served = 2};
+    \node[hd] at (3,0.62) {arrived = 3};
+    \node[hd, anchor=east] at (-0.38,-3) {served = 3};
+    \node[snap] (n00) at (0,0) {<{}<>{}>};
+    \node[snap] (n10) at (1,0) {<{}<1>{}>};
+    \node[snap] (n20) at (2,0) {<{}<1, 2>{}>};
+    \node[badsnap] (n30) at (3,0) {<{}<1, 2, 3>{}>};
+    \node[snap] (n11) at (1,-1) {<{}<>{}>};
+    \node[snap] (n21) at (2,-1) {<{}<2>{}>};
+    \node[snap] (n31) at (3,-1) {<{}<2, 3>{}>};
+    \node[snap] (n22) at (2,-2) {<{}<>{}>};
+    \node[snap] (n32) at (3,-2) {<{}<3>{}>};
+    \node[snap] (n33) at (3,-3) {<{}<>{}>};
+    \draw[trans, tlaOrange, very thick] (n00) -- node[lb, above]{arrive} (n10);
+    \draw[trans, tlaOrange, very thick] (n10) -- node[lb, above]{arrive} (n20);
+    \draw[trans, tlaBlue] (n10) -- node[lb, right]{serve} (n11);
+    \draw[trans, tlaOrange, very thick] (n20) -- node[lb, above]{arrive} (n30);
+    \draw[trans, tlaBlue] (n20) -- node[lb, right]{serve} (n21);
+    \draw[trans, tlaBlue] (n30) -- node[lb, right]{serve} (n31);
+    \draw[trans] (n11) -- node[lb, above]{arrive} (n21);
+    \draw[trans] (n21) -- node[lb, above]{arrive} (n31);
+    \draw[trans, tlaBlue] (n21) -- node[lb, right]{serve} (n22);
+    \draw[trans, tlaBlue] (n31) -- node[lb, right]{serve} (n32);
+    \draw[trans] (n22) -- node[lb, above]{arrive} (n32);
+    \draw[trans, tlaBlue] (n32) -- node[lb, right]{serve} (n33);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item Each box shows the \code{queue}. \emph{Arrive} goes right, \textcolor{tlaBlue}{\emph{serve}} goes down.
+    \item Three times \emph{arrive} without \emph{serve}: three people wait, but there is room for 2.
+    \item Not drawn: if a branch's \code{if} is false, nothing changes and we stay in the same box.
+  \end{itemize}
 \end{frame}
 
 \begin{frame}[fragile]{The queue: what TLC says}
@@ -908,14 +1185,15 @@ State 4: <Office>              queue = <<1, 2, 3>>   arrived = 3   served = 0
 % =====================================================================
 
 \begin{frame}[fragile]{\texttt{macro}: name a piece of code}
-  \specfile{CoffeeMachineMacro.tla}\quad The coffee machine, fixed: only brew if there is enough water.
+  A \textbf{macro} is a piece of code with a \alert{name}. We write it once and use it many times.\\
+  Our macro \code{brew} makes a coffee, but only if there is enough water:
   \begin{columns}[T]
     \column{0.5\textwidth}
 \begin{lstlisting}[style=small]
 variables
   water = 5, cups = 0, customers = 0;
 
-macro brew(units) begin
+(@\hlline{tlaOrange!20}@)macro brew(units) begin
   if water >= units then
     water := water - units;
     cups := cups + 1;
@@ -928,15 +1206,15 @@ begin
   Serve:
     while customers < 3 do
       either
-        brew(1);    \* espresso
+(@\hlline{tlaOrange!20}@)        brew(1);    \* espresso
       or
-        brew(2);    \* lungo
+(@\hlline{tlaOrange!20}@)        brew(2);    \* lungo
       end either;
       customers := customers + 1;
     end while;
 \end{lstlisting}
   \end{columns}
-  \small TLC: no error. \code{EnoughWater} holds in every state.
+  \small The coffee machine is fixed: \code{EnoughWater} holds in every state. \hfill \specfile{CoffeeMachineMacro.tla}
 \end{frame}
 
 \begin{frame}{Macros: the rules}
@@ -945,13 +1223,85 @@ begin
     \item A call is \alert{copied in} (text replacement): \texttt{brew(2)} becomes
           the body with \texttt{units} replaced by \texttt{2}.
     \item So a macro call is part of the current step --- it adds \alert{no} new states.
-    \item A macro may \alert{not} contain labels or \texttt{while} loops.
-    \item The ``assign at most once per step'' rule still applies after copying in.
+    \item Forbidden in a macro: \alert{labels}, its \alert{own variables}, and a call to \alert{itself}.
+    \item Better avoid \texttt{while}: it needs a label right before it, and a macro cannot have one.
+    \item Careful with \alert{two} calls in the same step (next slide).
   \end{itemize}
   \begin{analogy}
     A macro is a stamp: wherever you press it, the same text appears.
     It is \emph{not} a function call with its own life --- that is a \texttt{procedure} (lecture 5).
   \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{Pitfall: two macro calls in one step}
+  A small macro that takes water out of the tank:
+\begin{lstlisting}[style=small]
+macro pour(units) begin
+  water := water - units;
+end macro;
+\end{lstlisting}
+  \vspace{0.5em}
+  \begin{columns}[T]
+    \column{0.47\textwidth}
+    \textbf{You write} (looks harmless)
+\begin{lstlisting}[style=small]
+  Serve:
+    pour(1);
+    pour(2);
+\end{lstlisting}
+    \column{0.47\textwidth}
+    \textbf{PlusCal sees} (\texttt{water} changes \alert{twice}!)
+\begin{lstlisting}[style=small]
+  Serve:
+    water := water - 1;
+(@\hlbad@)    water := water - 2;
+\end{lstlisting}
+  \end{columns}
+  \vspace{0.8em}
+  The translator refuses, so you cannot miss it:
+\begin{lstlisting}[style=tlc]
+Missing label at the following location: ...
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{Two macro calls: how to fix it}
+  Do not just add a label to silence the error. First ask: \alert{is it one step or two in reality?}
+  \vspace{0.8em}
+  \begin{columns}[T]
+    \column{0.47\textwidth}
+    \textbf{Two steps:} two labels
+\begin{lstlisting}[style=small]
+  First:
+    pour(1);
+  Second:
+    pour(2);
+\end{lstlisting}
+    \centering\vspace{0.8em}
+    \begin{tikzpicture}[node distance=6mm]
+      \node[snap] (a) {water = 5};
+      \node[snap, right=of a, draw=tlaOrange, fill=tlaOrange!8] (b) {water = 4};
+      \node[snap, right=of b] (c) {water = 2};
+      \draw[trans] (a) -- (b); \draw[trans] (b) -- (c);
+    \end{tikzpicture}
+
+    \small There is a state in between.
+    \column{0.47\textwidth}
+    \textbf{One step:} one call
+\begin{lstlisting}[style=small,showlines=true]
+  Serve:
+    pour(3);
+
+
+\end{lstlisting}
+    \centering\vspace{0.8em}
+    \begin{tikzpicture}[node distance=6mm]
+      \node[snap] (a) {water = 5};
+      \node[snap, right=2.9cm of a] (c) {water = 2};
+      \draw[trans] (a) -- (c);
+    \end{tikzpicture}
+
+    \small Nothing in between.
+  \end{columns}
 \end{frame}
 
 % ---------------------------------------------------------------------
@@ -967,7 +1317,7 @@ begin
             after an \texttt{if}/\texttt{either} containing labels; one assignment per variable per step.
       \item Nondeterminism: \texttt{x \textbackslash in S} (start), \texttt{either/or} (branch),
             \texttt{with} (value). TLC tries \alert{all}.
-      \item \texttt{macro} = copy-in code, no labels.
+      \item \texttt{macro} = copy-in code: no labels, no own variables, no call to itself.
     \end{itemize}
   \end{recap}
 \end{frame}
