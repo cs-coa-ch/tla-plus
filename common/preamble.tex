@@ -5,7 +5,7 @@
 %      \input{../common/preamble.tex}
 % =====================================================================
 
-\usetheme[progressbar=frametitle,numbering=fraction,block=fill]{metropolis}
+\usetheme[progressbar=frametitle,numbering=none,block=fill]{metropolis}
 
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
@@ -128,7 +128,7 @@
 % another macro's argument such as \alert{} or a box title)
 \newcommand{\code}{\lstinline[basicstyle=\ttfamily,backgroundcolor={},frame=none]}
 % Reference to a spec file shipped with the lecture
-\newcommand{\specfile}[1]{{\footnotesize\color{tlaGray}\faFile*[regular]~\texttt{specs/#1}}}
+\newcommand{\specfile}[1]{{\tiny\color{tlaGray}\faFile*[regular]~\texttt{specs/#1}}}
 % Highlight a whole code line: start the line with (@\hlnew@) (green, new)
 % or (@\hlbad@) (red, wrong on purpose)
 \newcommand{\hlline}[1]{\makebox[0pt][l]{\color{#1}%
@@ -152,7 +152,7 @@
 \setlength{\parskip}{3pt}
 
 % ---------------------------------------------------------------------
-%  Footer: author and repository, on every page (also on the title and
+%  Footer: author, repository and page number, on every page (also on the title and
 %  section pages, which have no regular beamer footline)
 % ---------------------------------------------------------------------
 \AddToHook{shipout/foreground}{%
@@ -160,4 +160,7 @@
     \normalfont\sffamily\tiny\color{tlaGray}%
     Marko Ristin (\href{mailto:marko@ristin.ch}{marko@ristin.ch})%
     \quad\textbar\quad
-    \href{https://github.com/cs-coa-ch/tla-plus}{https://github.com/cs-coa-ch/tla-plus}}}
+    \href{https://github.com/cs-coa-ch/tla-plus}{https://github.com/cs-coa-ch/tla-plus}}%
+  \put(\dimexpr\paperwidth-8mm\relax,-\dimexpr\paperheight-1.3mm\relax){%
+    \makebox[0pt][r]{\normalfont\sffamily\tiny\color{tlaGray}%
+      \insertpagenumber\,/\,\insertdocumentendpage}}}
