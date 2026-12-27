@@ -7,7 +7,7 @@ CONSTANTS
   Request       \* [Clients -> {"like", "get"}], one request per client
 
 \* The scenario, see the .cfg
-MCRequest == "alice" :> "like" @@ "bob" :> "like" @@ "carol" :> "get"
+MCRequest == "alice" :> "like" @@ "bob" :> "like" @@ "carla" :> "get"
 MCClients == DOMAIN MCRequest
 
 
