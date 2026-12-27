@@ -407,15 +407,91 @@ CanEnter(admin, badge, weekend) ==
   admin \/ (badge /\ ~weekend)
 \end{lstlisting}
   \end{columns}
-  \vspace{0.3em}
-  Long conditions are written as \alert{bullet lists} --- indentation matters:
-\begin{lstlisting}[style=small]
-CanEnter2(admin, badge, weekend) ==
-  \/ admin                     \* EITHER an admin
-  \/ /\ badge                  \* OR: has a badge
-     /\ ~weekend               \*     AND it is not the weekend
+  \vspace{0.5em}
+  \small For example, \code{CanEnter(FALSE, TRUE, TRUE)} is \code{FALSE}: not an admin, has a badge, but it is the weekend.
+\end{frame}
+
+\begin{frame}[fragile]{Long conditions: write them as a list}
+  In one line, a long condition is hard to read:
+\begin{lstlisting}
+admin \/ (badge /\ ~weekend)
 \end{lstlisting}
-  \small \code{CanEnter(FALSE, TRUE, TRUE) = FALSE}. Both versions mean the same.
+  So we write \alert{one part per line}, and put the \code{/\} or \code{\/} in front, like a bullet point:
+\begin{lstlisting}
+\/ admin                (@\normalfont\small\color{tlaGray}an admin,@)
+\/ /\ badge             (@\normalfont\small\color{tlaGray}or: somebody with a badge@)
+   /\ ~weekend          (@\normalfont\small\color{tlaGray}\ \ \ \ \ and it is not the weekend@)
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{\/} list: at least \alert{one} line must be true.
+    \item \code{/\} list: \alert{all} lines must be true.
+    \item The indented lines are a list \alert{inside} the second point. We need no brackets.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Careful: the indentation has a meaning}
+  As in Python, indentation is more than decoration. Here it replaces the brackets:
+  \begin{columns}[T]
+    \column{0.47\textwidth}
+    \yes\ \textbf{Correct}
+\begin{lstlisting}
+\/ admin
+\/ /\ badge
+   /\ ~weekend
+\end{lstlisting}
+    \small means \code{admin \/ (badge /\ ~weekend)}
+    \medskip
+
+    Admins may \alert{always} enter.
+    \column{0.47\textwidth}
+    \no\ \textbf{Wrong: last line too far left}
+\begin{lstlisting}
+\/ admin
+\/ badge
+(@\hlbad@)/\ ~weekend
+\end{lstlisting}
+    \small means \code{(admin \/ badge) /\ ~weekend}
+    \medskip
+
+    On the weekend, \alert{not even admins} may enter!
+  \end{columns}
+  \bigskip
+  \begin{pitfall}
+    TLA+ reports \alert{no error} here: both versions are allowed. They just mean different things.\\
+    So line up all points of the same list exactly below each other.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{Two conventions that prevent this mistake}
+  \begin{columns}[T]
+    \column{0.47\textwidth}
+    \textbf{1. One column, one symbol}
+
+    \small Never mix \code{/\} and \code{\/} in the same column. Then you see the mistake at once:
+\begin{lstlisting}[style=small]
+\/ admin
+\/ badge
+(@\hlbad@)/\ ~weekend
+\end{lstlisting}
+    \no\ Two different symbols below each other!
+    \column{0.47\textwidth}
+    \textbf{2. Give the inner list a name}
+
+    \small Then there is no list inside a list, and nothing can slip:
+\begin{lstlisting}[style=small]
+BadgeOK(badge, weekend) ==
+  /\ badge
+  /\ ~weekend
+
+CanEnter(admin, badge, weekend) ==
+  \/ admin
+  \/ BadgeOK(badge, weekend)
+\end{lstlisting}
+  \end{columns}
+  \medskip
+  \begin{keyidea}[In one line, always use brackets]
+    \texttt{admin \textbackslash/ badge /\textbackslash\ \textasciitilde weekend} is an \alert{error} in TLA+.
+  \end{keyidea}
 \end{frame}
 
 \begin{frame}[fragile]{Implication \texttt{=>}: ``if \dots\ then \dots''}
