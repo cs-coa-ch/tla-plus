@@ -285,49 +285,94 @@ Bank3_Assume is false.                                  (abridged)
 \section{Model values}
 % =====================================================================
 
-\begin{frame}[fragile]{Accounts with names}
-  Numbers \code{1..N} are fine for a bank. But often the things are \alert{people}, \alert{seats}, \alert{servers}.
-  First idea: strings.
+\begin{frame}[fragile]{What does the bank need to know about a user?}
+  So far the accounts were numbers: \code{1..N}. Now we want \alert{users}. In \code{money[from]} and
+  \code{money[to]}, what does our spec need from them?
+
+  \medskip
   \begin{columns}[T]
     \column{0.48\textwidth}
-\begin{lstlisting}[style=cfg]
-CONSTANTS
-  Users = {"alice", "bob", "carol"}
-\end{lstlisting}
+    \textbf{The spec needs}
+    \begin{itemize}\small
+      \item[\yes] to tell users apart: \code{from # to}
+      \item[\yes] to look up their money: \code{money[u]}
+    \end{itemize}
     \column{0.48\textwidth}
-\begin{lstlisting}[style=small]
-CONSTANT Users
-variables money = [u \in Users |-> 2];
-\end{lstlisting}
+    \textbf{The spec does not need}
+    \begin{itemize}\small
+      \item[\no] a name: Alice and Bob follow the same rules
+      \item[\no] an order: no user is ``smaller''
+      \item[\no] arithmetic: what is Alice + 1?
+    \end{itemize}
   \end{columns}
-  \pause
-  \textbf{Problems with strings}
-  \begin{itemize}
-    \item A typo like \code{"alcie"} somewhere in the spec is just \emph{another valid value}.
-    \item The spec can accidentally depend on the names
-          (e.g.\ compare \code{u = "bob"}) --- then the model checks a special case.
-    \item TLC cannot know that \code{"alice"} and \code{"bob"} are interchangeable
-          $\Rightarrow$ no symmetry savings (soon).
-  \end{itemize}
+  \medskip
+  \begin{keyidea}
+    We only need users to be \alert{different from each other}. Everything else is too much:
+    the spec could use it by mistake.
+  \end{keyidea}
 \end{frame}
 
-\begin{frame}[fragile]{Model values}
+\begin{frame}[fragile]{Numbers and strings can do too much}
+  \small
+  \textbf{Numbers:} \code{Users = 1..3}. This makes no sense for users, but TLC does not complain:
+\begin{lstlisting}[style=small]
+if from < to then ...           \* is Alice smaller than Bob?
+\end{lstlisting}
+  \textbf{Strings:} \code|Users = {"alice", "bob", "carol"}|. The spec can now treat one user differently:
+\begin{lstlisting}[style=small]
+if from = "bob" then ...        \* a special rule, only for Bob
+if from = "bbo" then ...        \* a typo: never true, and no error!
+\end{lstlisting}
+  In both cases TLC checks something we did not mean, and we do not notice.
+
+  \medskip
+  \begin{keyidea}[What we want instead]
+    Values that are different from each other, and \alert{nothing more}. TLC has them: \emph{model values}.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Model values: different from each other, nothing more}
   In the \texttt{.cfg}, write names \alert{without quotes}:
   \specfile{Bank4\_Users.cfg}
 \begin{lstlisting}[style=cfg]
 CONSTANTS
   Users = {u1, u2, u3}
 \end{lstlisting}
-  \begin{itemize}
-    \item \code{u1}, \code{u2}, \code{u3} are not defined anywhere: TLC makes them \alert{model values}.
-    \item A model value is \alert{equal only to itself}. It is not a number, not a string.
-    \item You can put them in sets, use them as function keys, compare them with \code{=}.
-    \item You cannot do arithmetic with them or ask for their ``name'' in the spec.
+  TLC creates three \alert{model values}. Each one is equal only to itself.
+  \begin{itemize}\small
+    \item[\yes] You can compare them (\code{from # to}), put them in sets and use them as keys (\code{money[u]}).
+    \item[\no] \code{u + 1} or \code{u < v}: TLC stops with an error.
+    \item[\no] \code{if from = u1} in the spec: an error too. Only the \texttt{.cfg} knows the names.
   \end{itemize}
   \begin{analogy}
-    Model values are like anonymous tokens: ``customer A'', ``customer B''.
-    We only care that they are \emph{different}, not what they are called.
+    Model values are like cloakroom tokens: we only care that they are \emph{different}.
   \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{Are model values like enums?}
+  \small
+  Similar! In both cases the values only have to be \alert{different from each other}. But there is one big
+  difference: \emph{who knows the values?}
+
+  \smallskip
+  \begin{tabular}{lll}
+    \toprule
+    & Enum (Python, Java, \dots) & Set of model values \\
+    \midrule
+    Example & \texttt{Color = \{RED, GREEN\}} & \texttt{Users = \{u1, u2, u3\}} \\
+    Who lists the values? & the program & only the \texttt{.cfg} \\
+    Can the code name one value? & yes: \texttt{if c == Color.RED} & no: the spec does not know \texttt{u1} \\
+    How many are there? & fixed & you choose: 2 users, 3 users, \dots \\
+    \bottomrule
+  \end{tabular}
+
+  \medskip
+  \textbf{What if you do want an enum,} for example the status of an order? Two ways:
+  \begin{itemize}
+    \item Strings, the usual way: \code|status \in {"open", "paid"}|. The spec should know these names.
+    \item One model value per constant: \code{CONSTANTS Open, Paid} in the spec, and
+          \code{Open = Open}, \code{Paid = Paid} in the \texttt{.cfg}.
+  \end{itemize}
 \end{frame}
 
 \begin{frame}[fragile]{The bank with model values}
@@ -352,21 +397,24 @@ begin
 \end{frame}
 
 \begin{frame}[fragile]{A single model value as ``nothing''}
-  Model values are also handy as a ``\texttt{null}'' marker:
+  \small
+  Customers choose a seat. What is the choice of a customer who has \alert{not chosen yet}? We need a value that
+  means ``no seat'', like \texttt{None} in Python. A model value is perfect for this:
 \begin{lstlisting}[style=small]
 CONSTANTS Seats, Customers, NoSeat
 ASSUME NoSeat \notin Seats    \* \notin means "is not an element of"
 
 variables choice = [c \in Customers |-> NoSeat];   \* nobody has chosen yet
 \end{lstlisting}
-\begin{lstlisting}[style=cfg]
-CONSTANTS
-  Seats     = {s1, s2}
-  Customers = {c1, c2}
-  NoSeat    = NoSeat
-\end{lstlisting}
+  In the \texttt{.cfg}, we give \code{NoSeat} a value, as for every constant:
+  \begin{center}
+    $\underbrace{\hbox{\texttt{NoSeat}}}_{\hbox{\scriptsize the constant in the spec}}$
+    \quad\texttt{=}\quad
+    $\underbrace{\hbox{\texttt{NoSeat}}}_{\hbox{\scriptsize a new model value; we choose its name}}$
+  \end{center}
   \begin{itemize}
-    \item \code{NoSeat = NoSeat} reads: ``the constant \code{NoSeat} is the model value \code{NoSeat}''.
+    \item The name on the right is free: \code{NoSeat = nothing} works too. We use the same name twice so that
+          TLC's error traces show \code{NoSeat}, as in the spec.
     \item Better than \code{0} or \code{""}: it can never be confused with a real seat.
   \end{itemize}
 \end{frame}
@@ -376,47 +424,87 @@ CONSTANTS
 % =====================================================================
 
 \begin{frame}{Many states tell the same story}
-  Three users, 6~CHF in total. These three states are ``the same'' up to renaming:
+  Three users, 6~CHF in total. These three states differ only in \emph{who} has the 4~CHF:
   \begin{center}
   \begin{tikzpicture}[node distance=5mm]
     \node[snap] (a) {u1 $\mapsto$ 4\\u2 $\mapsto$ 1\\u3 $\mapsto$ 1};
+    \node[above=0.5mm of a, font=\small\bfseries] {A};
     \node[snap, right=of a] (b) {u1 $\mapsto$ 1\\u2 $\mapsto$ 4\\u3 $\mapsto$ 1};
+    \node[above=0.5mm of b, font=\small\bfseries] {B};
     \node[snap, right=of b] (c) {u1 $\mapsto$ 1\\u2 $\mapsto$ 1\\u3 $\mapsto$ 4};
+    \node[above=0.5mm of c, font=\small\bfseries] {C};
     \node[right=8mm of c, text width=5cm, font=\small]
       {``one user has 4, the other two have 1 each''};
   \end{tikzpicture}
   \end{center}
-  \begin{itemize}
-    \item Nothing in the spec treats \texttt{u1} differently from \texttt{u2}.
-    \item If \texttt{u1 $\mapsto$ 4, \dots} has no bug ahead, then neither has \texttt{u2 $\mapsto$ 4, \dots}
-    \item So TLC could explore \alert{one} of them and skip the others.
+  \begin{itemize}\small
+    \item The rules are the same for every user: nothing in the spec treats \texttt{u1} differently from \texttt{u2}.
+    \item So whatever can happen after A can also happen after B, just with \texttt{u1} and \texttt{u2} swapped.
+    \item If TLC finds no error after A, there is none after B or C either. It can \alert{skip} them.
   \end{itemize}
   \begin{keyidea}
     \textbf{Symmetry}: if renaming the users cannot change the outcome,
-    TLC only needs to check one state per ``renaming group''.
+    TLC only needs to check one state of each such group (here: A, B, C).
   \end{keyidea}
 \end{frame}
 
 \begin{frame}[fragile]{Telling TLC about symmetry}
-  \specfile{Bank5\_Symmetry.tla}
-\begin{lstlisting}[style=small]
+  \small
+  TLC does not know by itself that all users are interchangeable. We have to tell it:
+
+  \smallskip
+  \textbf{Step 1:} in the spec, define all ways to rename the users:\hfill\specfile{Bank5\_Symmetry.tla}
+\begin{lstlisting}[style=tiny]
 EXTENDS Integers, FiniteSets, (@\alert{TLC}@)     \* TLC provides Permutations
 ...
-\* All ways of renaming the users.
 Symm == Permutations(Users)
 \end{lstlisting}
-  \specfile{Bank5\_Symmetry.cfg}
-\begin{lstlisting}[style=cfg]
+  \textbf{Step 2:} in the \texttt{.cfg}, tell TLC to use it:\hfill\specfile{Bank5\_Symmetry.cfg}
+\begin{lstlisting}[style=cfg,basicstyle=\ttfamily\scriptsize]
 CONSTANTS
   Users = {u1, u2, u3}
 SYMMETRY Symm
 INVARIANT TypeOK
 \end{lstlisting}
-  \begin{itemize}
-    \item \code{Permutations(Users)}: the set of all ways to shuffle \code{Users} ($3! = 6$ of them).
-    \item \code{SYMMETRY Symm}: ``states that differ only by such a shuffle count as one''.
+  \begin{itemize}\small
+    \item \code{Permutations(Users)}: all ways to give the users new names (next slide).
+    \item \code{SYMMETRY Symm}: ``states that differ only by such a renaming count as one''.
     \item Works only on sets of \alert{model values} --- another reason not to use strings.
   \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{What is a permutation of a set?}
+  \small
+  A set has no order, so there is nothing to shuffle. A \alert{permutation} is a \emph{function} that gives
+  every user a new name. Every name is used exactly once. For two users there are two permutations:
+
+  \smallskip
+  {\centering
+  \begin{tikzpicture}[node distance=6mm]
+    \node[snap] (p) {u1 $\mapsto$ u1\\u2 $\mapsto$ u2};
+    \node[right=2mm of p, font=\small, align=left] (pt) {everybody keeps\\their name};
+    \node[snap, right=8mm of pt] (q) {u1 $\mapsto$ u2\\u2 $\mapsto$ u1};
+    \node[right=2mm of q, font=\small, align=left] {u1 and u2\\swap names};
+  \end{tikzpicture}
+  \par}
+
+  \smallskip
+  \code{Permutations} filters the set of all functions (lecture 3). For 3 users: $3! = 6$ of 27 remain.
+\begin{lstlisting}[style=tiny]
+Permutations(S) == {f \in [S -> S] : \A new \in S : \E old \in S : f[old] = new}
+\end{lstlisting}
+  \textbf{How TLC uses them:} it renames the users in a whole state. If this gives another state, both count as one:
+
+  \smallskip
+  {\centering
+  \begin{tikzpicture}
+    \node[snap] (a) {u1 $\mapsto$ 4\\u2 $\mapsto$ 1\\u3 $\mapsto$ 1};
+    \node[snap, right=5.2cm of a] (b) {u1 $\mapsto$ 1\\u2 $\mapsto$ 4\\u3 $\mapsto$ 1};
+    \node[left=1mm of a, font=\small\bfseries] {A};
+    \node[right=1mm of b, font=\small\bfseries] {B};
+    \draw[trans] (a) -- node[above, font=\small] {swap the names u1 and u2} (b);
+  \end{tikzpicture}
+  \par}
 \end{frame}
 
 \begin{frame}{How much does it save?}
@@ -445,20 +533,54 @@ INVARIANT TypeOK
   \end{itemize}
 \end{frame}
 
+\begin{frame}[fragile]{Two sets of interchangeable things: seats and customers}
+  \small
+  In a cinema, all \alert{seats} are alike, and all \alert{customers} are alike. One ticket is sold --- these four
+  states tell the same story:
+
+  \smallskip
+  {\centering
+  \begin{tikzpicture}[node distance=5mm]
+    \node[snap] (a) {c1 has s1};
+    \node[snap, right=of a] (b) {c1 has s2};
+    \node[snap, right=of b] (c) {c2 has s1};
+    \node[snap, right=of c] (d) {c2 has s2};
+  \end{tikzpicture}
+  \par}
+
+  \smallskip
+  We may rename the seats, and we may rename the customers. So we give TLC both sets of renamings,
+  joined with \code{\union}:\hfill\specfile{Cinema2\_Fixed.tla}
+\begin{lstlisting}[style=small]
+Symm == Permutations(Seats) \union Permutations(Customers)
+\end{lstlisting}
+  TLC combines them by itself. With 3 seats and 3 customers, it finds this many distinct states:
+
+  \smallskip
+  {\centering
+  \begin{tabular}{lr}
+    \toprule
+    no symmetry & 409 \\
+    only \texttt{Permutations(Seats)} & 86 \\
+    only \texttt{Permutations(Customers)} & 85 \\
+    both, with \texttt{\textbackslash union} & \alert{24} \\
+    \bottomrule
+  \end{tabular}
+  \par}
+\end{frame}
+
 \begin{frame}{When \emph{not} to use symmetry}
   \begin{pitfall}[Symmetry is a promise you make]
     If the spec treats one element specially, symmetry is \alert{wrong} and TLC may
     miss bugs. Examples:
     \begin{itemize}
-      \item ``\texttt{u1} is the admin and may overdraw''
+      \item One user is the admin and may overdraw: \texttt{CONSTANT Admin}, with \texttt{Admin = u1} in the \texttt{.cfg}
       \item \texttt{CHOOSE u \textbackslash in Users : TRUE} picks a ``first'' user that matters
     \end{itemize}
   \end{pitfall}
   \begin{itemize}
     \item Symmetry is safe for \alert{invariants} when all elements really behave alike.
     \item Do not combine it with temporal properties (lecture 6) --- TLC may give wrong answers.
-    \item Two independent symmetric sets? Use
-          \texttt{Permutations(Seats) \textbackslash union Permutations(Customers)}.
   \end{itemize}
 \end{frame}
 
@@ -728,28 +850,72 @@ Fits(n)   == n \in 0..Limit
   \code{EXTENDS} cannot do that: there would be only one \code{Limit}.
 \end{frame}
 
+% Code with a label under a curly brace: \bracelabel{code}{label}
+\newcommand{\bracelabel}[2]{$\underbrace{\hbox{\texttt{\strut #1}}}_{\hbox{\scriptsize\strut #2}}$}
+
 \begin{frame}[fragile]{\texttt{INSTANCE \dots{} WITH}: plug in the parameter}
-  \specfile{Halls.tla}
-\begin{lstlisting}[style=tiny]
-EXTENDS Integers
-Small == INSTANCE Capacity WITH Limit <- 2
-Big   == INSTANCE Capacity WITH Limit <- 4
-(*--algorithm halls
-variables inSmall = 0, inBig = 0;
+  \small
+  \code{INSTANCE} makes a \alert{copy} of a module, and \code{WITH} says what its constant is in this copy.
+  For our two halls, we make two copies of \code{Capacity} and give each one a name:
+
+  \smallskip
+  {\centering
+  \bracelabel{Small}{name of the copy}\ \texttt{==}\ \texttt{INSTANCE}\ \bracelabel{Capacity}{the module}\
+  \texttt{WITH}\ \bracelabel{Limit <- 2}{in this copy, \texttt{Limit} is 2}\par}
+
+  \smallskip
+\begin{lstlisting}[style=small]
+Small == INSTANCE Capacity WITH Limit <- 2      \* the small hall
+Big   == INSTANCE Capacity WITH Limit <- 4      \* the big hall
+\end{lstlisting}
+  To use an operator of a copy, write the name of the copy and \code{!} in front:
+
+  \smallskip
+  {\centering
+  \begin{tabular}{lll}
+    \toprule
+    Expression & Meaning & Value \\
+    \midrule
+    \texttt{Small!IsFull(2)} & \texttt{2 >= 2} & \texttt{TRUE}: the small hall is full \\
+    \texttt{Big!IsFull(2)}   & \texttt{2 >= 4} & \texttt{FALSE}: the big hall still has room \\
+    \bottomrule
+  \end{tabular}
+  \par}
+\end{frame}
+
+\begin{frame}[fragile]{Practical: people enter the two halls}
+  \small
+  People enter one by one, and each goes into one of the halls. Nobody may enter a full hall.
+  \begin{columns}[T]
+    \column{0.62\textwidth}
+\begin{lstlisting}[basicstyle=\ttfamily\fontsize{7}{8.2}\selectfont]
+variables inSmall = 0, inBig = 0;   \* people inside
 begin
   Enter:
     while ~(Small!IsFull(inSmall) /\ Big!IsFull(inBig)) do
       either
-        if ~Small!IsFull(inSmall) then inSmall := inSmall + 1; end if;
+        if ~Small!IsFull(inSmall) then
+          inSmall := inSmall + 1;
+        end if;
       or
-        if ~Big!IsFull(inBig) then inBig := inBig + 1; end if;
+        if ~Big!IsFull(inBig) then
+          inBig := inBig + 1;
+        end if;
       end either;
-    end while; ...
-SeatsOK == Small!Fits(inSmall) /\ Big!Fits(inBig)
+    end while;
 \end{lstlisting}
-  \vspace{-0.4em}
-  \small \code{WITH Limit <- 2}: in this copy, \code{Limit} is 2.\quad
-  \code{Small!IsFull}: \code{IsFull} of the copy \code{Small}.
+    \column{0.35\textwidth}
+    \specfile{Halls.tla}
+    \begin{itemize}
+      \item \code{while}: go on until both halls are full.
+      \item \code{either}: the next person goes into the small \emph{or} the big hall.
+      \item \code{~} means ``not'': enter only if the hall is not full.
+    \end{itemize}
+  \end{columns}
+  The invariant: there are never too many people in a hall. TLC finds \alert{no error}.
+\begin{lstlisting}[style=tiny]
+SeatsOK == Small!Fits(inSmall) /\ Big!Fits(inBig)      \* at most 2 and at most 4
+\end{lstlisting}
 \end{frame}
 
 \begin{frame}[fragile]{Namespaces: \texttt{M == INSTANCE Foo}}
