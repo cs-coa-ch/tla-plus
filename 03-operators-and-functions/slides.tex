@@ -550,10 +550,11 @@ Overlap(m1, m2) == m1.from <= m2.from /\ m2.from < m1.until
 \end{frame}
 
 \begin{frame}[fragile]{\texttt{\textbackslash A}: ``for all'' $\approx$ Python's \texttt{all(\dots)}}
-  \specfile{Quantifiers1.tla}
+  \textbf{TLA+}\quad\specfile{Quantifiers1.tla}
 \begin{lstlisting}
 AllPositive(S) == \A x \in S : x > 0
 \end{lstlisting}
+  \textbf{Python}
 \begin{lstlisting}[language=Python]
 def all_positive(S): return all(x > 0 for x in S)
 \end{lstlisting}

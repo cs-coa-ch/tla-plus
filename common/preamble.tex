@@ -10,6 +10,9 @@
 \usepackage[T1]{fontenc}
 \usepackage[utf8]{inputenc}
 \usepackage{lmodern}
+% Print << and >> in \texttt as written, not as French quotes
+\usepackage[protrusion=false,expansion=false]{microtype}
+\DisableLigatures[<,>]{encoding=T1,family=tt*}
 \usepackage{amsmath,amssymb}
 \usepackage{booktabs}
 \usepackage{array}
