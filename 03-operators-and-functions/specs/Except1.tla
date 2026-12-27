@@ -9,7 +9,7 @@ begin
   Check:
     assert [Stock EXCEPT !["apple"] = 5] = [apple |-> 5, bread |-> 1, milk |-> 0];
     assert [Stock EXCEPT !["apple"] = @ - 1].apple = 1;   \* @ = old value
-    assert [Stock EXCEPT !.bread = @ + 10].bread = 11;    \* record syntax
+    assert [Stock EXCEPT !.bread = @ + 10].bread = 11;    \* structure syntax
     assert [Stock EXCEPT !["apple"] = 0, !["milk"] = 3]
              = [apple |-> 0, bread |-> 1, milk |-> 3];
     assert Stock.apple = 2;                               \* original unchanged

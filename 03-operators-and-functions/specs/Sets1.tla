@@ -31,7 +31,7 @@ begin
     assert Backend \union Frontend = {"ann", "ben", "cem", "dia"};
     assert Backend \intersect Frontend = {"cem"};
     assert Backend \ Frontend = {"ann", "ben"};
-    assert {"ann"} \subseteq Backend;
+    assert {"ann", "ben"} \subseteq Backend;
     assert "dia" \notin Backend;
     assert Cardinality(Backend) = 3;
     assert SUBSET {"a", "b"} = {{}, {"a"}, {"b"}, {"a", "b"}};

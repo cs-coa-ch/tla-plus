@@ -1,5 +1,5 @@
 ---- MODULE EvalStructures ----
-\* Lecture 02 -- "evaluate this expression": structures (records).
+\* Lecture 02 -- "evaluate this expression": structures.
 \* Every assert below is TRUE, so TLC reports no error.
 EXTENDS Integers, Sequences, TLC
 

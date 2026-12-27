@@ -16,7 +16,7 @@
     \column{0.5\textwidth}
     \textbf{From earlier lectures}
     \begin{itemize}
-      \item sequences, records, functions, function sets \texttt{[S -> T]}
+      \item sequences, structures, functions, function sets \texttt{[S -> T]}
       \item \texttt{CONSTANTS}, \texttt{ASSUME}, model values (lecture 4)
       \item \texttt{either}, \texttt{await}, \texttt{with} (lectures 2 and 5)
       \item \texttt{RECURSIVE} operators (lecture 3)
@@ -519,7 +519,7 @@ PointerStructures ==
                               f \in [Nodes -> Nodes \union {NULL}]}
 \end{lstlisting}
   \begin{itemize}
-    \item a record with two fields: \code{head} and the function \code{next}
+    \item a structure with two fields: \code{head} and the function \code{next}
     \item \code|[Nodes -> Nodes \union {NULL}]|: every way to set all \code{next} pointers
     \item with 3 nodes: $4$ choices for \code{head} $\times$ $4^3 = 64$ functions $= 256$ structures
   \end{itemize}
@@ -796,7 +796,7 @@ Trees(d) ==
                                                 r \in Trees(d - 1)}
 \end{lstlisting}
   \begin{itemize}
-    \item a tree is \code{NULL} or a record whose \code{left}/\code{right} are trees again
+    \item a tree is \code{NULL} or a structure whose \code{left}/\code{right} are trees again
     \item with \code|Keys = {1, 2, 3}|: \code{Trees(1)} has 4 trees, \code{Trees(2)} has 49,
           \code{Trees(3)} has 7\,204 --- grows fast!
   \end{itemize}
