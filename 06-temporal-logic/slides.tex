@@ -467,7 +467,7 @@ EventuallyAnswered == <>(answer = "42")
 \section{Reading liveness counterexamples}
 % =====================================================================
 
-\begin{frame}[fragile]{A traffic light that may break}
+\begin{frame}[fragile,shrink]{A traffic light that may break}
   \specfile{TrafficLight3\_Broken.tla}\quad From red, the light either turns green \emph{or} breaks
   and blinks forever. The algorithm is \code{fair}.
   \begin{columns}[T]
@@ -759,7 +759,7 @@ Termination == <>(pc = "Done")
   \end{columns}
 \end{frame}
 
-\begin{frame}[fragile]{Weak fairness is not enough}
+\begin{frame}[fragile,shrink]{Weak fairness is not enough}
   \specfile{Printer1\_WeakFair.tla}\quad \code{variables switch = "off", printed = FALSE;}
   \begin{columns}[T]
     \column{0.42\textwidth}

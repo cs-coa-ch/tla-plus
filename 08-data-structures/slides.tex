@@ -125,7 +125,7 @@
   \end{columns}
 \end{frame}
 
-\begin{frame}[fragile]{A stack as a sequence --- top at the front}
+\begin{frame}[fragile,shrink]{A stack as a sequence --- top at the front}
   \specfile{Stack1\_Client.tla}
 \begin{lstlisting}
 \* valid values: all sequences up to length N
@@ -149,7 +149,7 @@ Pop(st)     == Tail(st)          \* only for non-empty stacks
   \small \texttt{Top(<{}<>{}>)} has no meaning: a \alert{precondition} of \texttt{Top} and \texttt{Pop} (lecture 7).
 \end{frame}
 
-\begin{frame}[fragile]{A client checks LIFO for all inputs}
+\begin{frame}[fragile,shrink=7]{A client checks LIFO for all inputs}
   \begin{columns}[T]
     \column{0.55\textwidth}
 \begin{lstlisting}[style=tiny]
@@ -291,7 +291,7 @@ Dequeue(q)    == Tail(q)
   \end{center}
 \end{frame}
 
-\begin{frame}[fragile]{The printer client: same shape, other check}
+\begin{frame}[fragile,shrink=7]{The printer client: same shape, other check}
   \begin{columns}[T]
     \column{0.55\textwidth}
 \begin{lstlisting}[style=tiny]
@@ -708,7 +708,7 @@ Assertion failed          (abridged)
   \end{columns}
 \end{frame}
 
-\begin{frame}[fragile]{Floyd's algorithm in PlusCal}
+\begin{frame}[fragile,shrink=7]{Floyd's algorithm in PlusCal}
   \specfile{LinkedList3\_Floyd.tla}
   \begin{columns}[T]
     \column{0.62\textwidth}
@@ -821,7 +821,7 @@ IsBST(t) ==
   \small Of the 7\,204 trees of height $\le 3$ over keys 1--3, only \alert{15} are BSTs.
 \end{frame}
 
-\begin{frame}[fragile]{A tempting shortcut --- is it the same?}
+\begin{frame}[fragile,shrink]{A tempting shortcut --- is it the same?}
   \begin{columns}[T]
     \column{0.55\textwidth}
 \begin{lstlisting}[style=tiny]

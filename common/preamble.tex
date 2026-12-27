@@ -150,3 +150,14 @@
 }
 
 \setlength{\parskip}{3pt}
+
+% ---------------------------------------------------------------------
+%  Footer: author and repository, on every page (also on the title and
+%  section pages, which have no regular beamer footline)
+% ---------------------------------------------------------------------
+\AddToHook{shipout/foreground}{%
+  \put(8mm,-\dimexpr\paperheight-1.3mm\relax){%
+    \normalfont\sffamily\tiny\color{tlaGray}%
+    Marko Ristin (\href{mailto:marko@ristin.ch}{marko@ristin.ch})%
+    \quad\textbar\quad
+    \href{https://github.com/cs-coa-ch/tla-plus}{https://github.com/cs-coa-ch/tla-plus}}}

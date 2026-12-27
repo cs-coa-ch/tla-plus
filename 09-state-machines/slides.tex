@@ -171,7 +171,7 @@
   \end{keyidea}
 \end{frame}
 
-\begin{frame}[fragile]{Step 3: the spec}
+\begin{frame}[fragile,shrink]{Step 3: the spec}
   \specfile{Door1.tla}
 \begin{lstlisting}[style=small]
 (*--algorithm door_machine
@@ -427,7 +427,7 @@ variables wallet = Money,  credit = 0,  cashbox = 0,  stock = Stock,  drinks = 0
   One branch per \emph{kind} of arrow: \emph{coin} covers the arrows from 0, 1 and 2.
 \end{frame}
 
-\begin{frame}[fragile]{Invariants: follow the money}
+\begin{frame}[fragile,shrink]{Invariants: follow the money}
 \begin{lstlisting}[style=small]
 \* No coin ever appears or disappears.
 MoneyIsConserved == wallet + credit + cashbox = Money
@@ -583,7 +583,7 @@ INVARIANT NoFreeGoods
   \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{TLC finds the illegal path}
+\begin{frame}[fragile,shrink]{TLC finds the illegal path}
 \begin{lstlisting}[style=tlc]
 Error: Invariant NoFreeGoods is violated.
 State 1: <Initial predicate> status="created"   money="customer" goods="shop"
@@ -751,7 +751,7 @@ Model checking completed. No error has been found.   (abridged)
   \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{Message loss is just nondeterminism}
+\begin{frame}[fragile,shrink]{Message loss is just nondeterminism}
   \specfile{ClientServer2\_Lossy.tla}
   \begin{columns}[T]
     \column{0.5\textwidth}
@@ -780,7 +780,7 @@ State 3: Stuttering                                         (abridged)
   it says a process \emph{keeps taking steps}, not \emph{which branch} of an \code{either} it takes.
 \end{frame}
 
-\begin{frame}[fragile]{The usual fix: retry after a timeout}
+\begin{frame}[fragile,shrink=7]{The usual fix: retry after a timeout}
   \specfile{ClientServer3\_Retry.tla}
   \begin{columns}[T]
     \column{0.5\textwidth}
@@ -862,7 +862,7 @@ end process;
 \section{Refinement: a taster}
 % =====================================================================
 
-\begin{frame}{Two views of the same order}
+\begin{frame}[shrink]{Two views of the same order}
   \begin{center}
   \begin{tikzpicture}[sm,node distance=0.9cm and 1.05cm,
       every state/.style={draw=tlaBlue,fill=tlaBlue!6,minimum size=10mm,inner sep=1pt,font=\tiny\ttfamily}]
@@ -933,7 +933,7 @@ end process;
   \end{columns}
 \end{frame}
 
-\begin{frame}[fragile]{Checking it with a ``history'' variable}
+\begin{frame}[fragile,shrink=7]{Checking it with a ``history'' variable}
   \specfile{Refine1\_Warehouse.tla}
   \begin{columns}[T]
     \column{0.6\textwidth}

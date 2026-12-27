@@ -180,7 +180,7 @@ SeqsUpTo(S, n) == UNION {[1..k -> S] : k \in 0..n}
 \end{lstlisting}
 \end{frame}
 
-\begin{frame}[fragile]{The same algorithm, all inputs}
+\begin{frame}[fragile,shrink=7]{The same algorithm, all inputs}
   \specfile{Max2\_AllInputs.tla}\quad (the loop is unchanged)
   \begin{columns}[T]
     \column{0.55\textwidth}
@@ -328,7 +328,7 @@ HasDup(s) == \E i, j \in 1..Len(s) : i # j /\ s[i] = s[j]
   ``did a ticket number get issued twice?''
 \end{frame}
 
-\begin{frame}[fragile]{(b) How, first version: remember what you have seen}
+\begin{frame}[fragile,shrink=7]{(b) How, first version: remember what you have seen}
   \specfile{Dup1\_Seen.tla}
   \begin{columns}[T]
     \column{0.58\textwidth}
@@ -475,7 +475,7 @@ IsLeftPad(c, n, s, out) ==
   \end{tryit}
 \end{frame}
 
-\begin{frame}[fragile]{(b) How, and (c) for three inputs at once}
+\begin{frame}[fragile,shrink=7]{(b) How, and (c) for three inputs at once}
   \begin{columns}[T]
     \column{0.52\textwidth}
 \begin{lstlisting}[style=small]
