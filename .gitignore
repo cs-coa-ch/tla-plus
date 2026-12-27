@@ -340,7 +340,8 @@ auto/*
 *.vrb
 *.fdb_latexmk
 *.synctex.gz
-slides.pdf
+tla-plus-*.pdf
+_site/
 ## TLC output
 states/
 *.old

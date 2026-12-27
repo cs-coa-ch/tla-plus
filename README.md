@@ -1,13 +1,47 @@
 # TLA+ and PlusCal — a slow, practical lecture series
 
-Beamer slides for a course on TLA+ and PlusCal. The chapter structure follows
-*Practical TLA+* (Hillel Wayne, Apress 2018), but every chapter is rebuilt
-with a much slower pace: **one new idea at a time, many small everyday
-examples, and every example as a runnable spec.**
+These slides teach you to find design bugs *before* you write the code. You
+describe a system in PlusCal or TLA+, and the model checker TLC tries every
+possible behaviour of a small version of it. This finds the bugs that tests
+rarely hit: lost updates, deadlocks, and requests that never get an answer.
+
+The slides are for programmers who are new to formal methods. The first
+lectures cover the languages, the middle ones concurrency and temporal logic,
+and the last ones apply it all to algorithms, data structures, state machines,
+business rules and MapReduce. The appendices cover the math, a helper module,
+and how PlusCal is translated to TLA+.
+
+The chapter structure follows *Practical TLA+* (Hillel Wayne, Apress 2018), but
+every chapter is rebuilt with a much slower pace: **one new idea at a time,
+many small everyday examples, and every example as a runnable spec.**
+
+## Slides (PDF)
+
+- [Lecture 0: Why Model Your Design?](https://cs-coa-ch.github.io/tla-plus/tla-plus-00-introduction.pdf)
+- [Lecture 1: An Example](https://cs-coa-ch.github.io/tla-plus/tla-plus-01-an-example.pdf)
+- [Lecture 2: PlusCal](https://cs-coa-ch.github.io/tla-plus/tla-plus-02-pluscal.pdf)
+- [Lecture 3: Operators and Functions](https://cs-coa-ch.github.io/tla-plus/tla-plus-03-operators-and-functions.pdf)
+- [Lecture 4: Constants, Models, and Imports](https://cs-coa-ch.github.io/tla-plus/tla-plus-04-constants-models-and-imports.pdf)
+- [Lecture 5: Concurrency](https://cs-coa-ch.github.io/tla-plus/tla-plus-05-concurrency.pdf)
+- [Lecture 6: Temporal Logic](https://cs-coa-ch.github.io/tla-plus/tla-plus-06-temporal-logic.pdf)
+- [Lecture 7: Algorithms](https://cs-coa-ch.github.io/tla-plus/tla-plus-07-algorithms.pdf)
+- [Lecture 8: Data Structures](https://cs-coa-ch.github.io/tla-plus/tla-plus-08-data-structures.pdf)
+- [Lecture 9: State Machines](https://cs-coa-ch.github.io/tla-plus/tla-plus-09-state-machines.pdf)
+- [Lecture 10: Business Logic](https://cs-coa-ch.github.io/tla-plus/tla-plus-10-business-logic.pdf)
+- [Lecture 11: MapReduce](https://cs-coa-ch.github.io/tla-plus/tla-plus-11-mapreduce.pdf)
+- [Appendix A: Just Enough Math](https://cs-coa-ch.github.io/tla-plus/tla-plus-appendix-a-math.pdf)
+- [Appendix B: Writing Your Own Helper Module](https://cs-coa-ch.github.io/tla-plus/tla-plus-appendix-b-helper-module.pdf)
+- [Appendix C: From PlusCal to TLA+](https://cs-coa-ch.github.io/tla-plus/tla-plus-appendix-c-pluscal-to-tla.pdf)
+
+The PDFs are rebuilt and published on every push to `main`
+(see `.github/workflows/publish.yml`).
+
+## Repository layout
 
 ```
 common/preamble.tex      shared Beamer theme, code highlighting, boxes
 tools/check-specs.sh     model-checks every example spec
+tools/build-site.sh      collects the PDFs and an index page for GitHub Pages
 NN-topic/slides.tex      the lecture
 NN-topic/specs/*.tla     the example specs shown on the slides
 NN-topic/specs/*.cfg     TLC configuration; first line "\* EXPECT: ..." says
@@ -18,8 +52,9 @@ NN-topic/specs/*.cfg     TLC configuration; first line "\* EXPECT: ..." says
 ## Building
 
 ```bash
-make                      # all lectures -> NN-topic/slides.pdf
+make                      # all lectures -> NN-topic/tla-plus-NN-topic.pdf
 make 02-pluscal/          # one lecture
+make site                 # all lectures + index page -> _site/
 make check TLA2TOOLS=~/.local/share/tla/tla2tools.jar   # model-check all specs
 ```
 

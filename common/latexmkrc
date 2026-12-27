@@ -1,0 +1,11 @@
+# Shared latexmk settings, loaded by the .latexmkrc in every lecture directory.
+#
+# The PDF is named after the directory, so that it can be sent by e-mail:
+#   02-pluscal/slides.tex -> 02-pluscal/tla-plus-02-pluscal.pdf
+use Cwd;
+use File::Basename;
+
+$jobname = 'tla-plus-' . basename(getcwd());
+$pdf_mode = 1;
+@default_files = ('slides.tex');
+1;
