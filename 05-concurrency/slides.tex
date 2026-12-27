@@ -70,8 +70,31 @@ like():
   \end{columns}
   \vspace{0.5em}
   \begin{keyidea}[Today's first job]
-    Write this down in PlusCal with \alert{two processes} and let TLC find the bad ordering
-    --- instead of hoping a test finds it.
+    Write this down in PlusCal with \alert{two processes} and let TLC find the order of
+    Alice's and Bob's reads and writes that loses a ``like'' --- instead of hoping a test finds it.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{From one to-do list to two}
+  So far, most of our algorithms were \alert{one} list of steps, run from top to bottom.
+  Alice and Bob act \emph{at the same time}, so each of them needs their \alert{own} list.
+  In PlusCal, such a list is a \alert{process} (you met \code{process Wire} in lecture~1).
+  \begin{center}
+  \footnotesize
+  \begin{tabular}{ll}
+    \toprule
+    In our story & In PlusCal \\
+    \midrule
+    Alice clicks, Bob clicks & two processes: \texttt{Alice} and \texttt{Bob} \\
+    the counter both of them use & one shared variable: \texttt{counter} \\
+    the number each of them has \texttt{seen} & one variable each: \texttt{aliceSaw}, \texttt{bobSaw} \\
+    first read, then write & two labels each: \texttt{ReadA}, \texttt{WriteA} and \texttt{ReadB}, \texttt{WriteB} \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{keyidea}[Who goes next?]
+    We write down \emph{what} Alice does and \emph{what} Bob does, but \alert{not} whose turn it is.
+    TLC tries every possibility.
   \end{keyidea}
 \end{frame}
 
@@ -109,12 +132,38 @@ end algorithm; *)
     \column{0.3\textwidth}
     \footnotesize
     \begin{itemize}
-      \item \code{process Alice = "alice"}: \alert{name} \code{Alice}, \alert{id} \code{"alice"}.
+      \item Each process has a \alert{name} (\code{Alice}) and an \alert{id} (\code{"alice"}): see next slide.
       \item Each process has its own \code{begin} \dots\ \code{end process}.
       \item Label names must be unique in the \emph{whole} algorithm.
       \item Reading and writing are in \alert{two labels}: two separate steps.
     \end{itemize}
   \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{process Alice = "alice"}: why say Alice twice?}
+  The two words look alike, but they do different jobs:
+  \begin{columns}[T]
+    \column{0.47\textwidth}
+    \textbf{\texttt{Alice} --- the name}
+      \begin{itemize}
+        \item Names the \alert{piece of code}, like a function name.
+        \item No quotes: it is not a value, so you cannot store or compare it.
+      \end{itemize}
+    \column{0.47\textwidth}
+    \textbf{\texttt{"alice"} --- the id}
+      \begin{itemize}
+        \item Says \alert{who is running}.
+        \item An ordinary value, here a string.
+        \item We use it to ask about Alice:
+              \code{pc["alice"]} is Alice's current label.
+      \end{itemize}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{keyidea}[You choose both]
+    They need not look alike: \code{process Alice = 1} works too, and then you write \code{pc[1]}.
+    But every process needs a \alert{different} id, and all ids must be of the same kind
+    (all strings, or all numbers).
+  \end{keyidea}
 \end{frame}
 
 \begin{frame}[fragile]{What should be true?}
@@ -130,10 +179,11 @@ INVARIANT Correct
 \end{lstlisting}
   \begin{itemize}
     \item With processes, \code{pc} is no longer one string: it is a \alert{function}
-          from process id to label. \code{pc["alice"]} = where Alice is.
+          from process id to label.
     \item A process that finished its code is at \code{"Done"}.
     \item \code{P => Q} (``implies''): only when \code{P} holds must \code{Q} hold too.
-          Before both are done, \code{Correct} is trivially true.
+    \item TLC checks \code{Correct} in \alert{every} state, also while someone is still working.
+          Then \code{BothDone} is false, so \code{Correct} is true, \emph{whatever} the counter is.
   \end{itemize}
 \end{frame}
 
@@ -233,6 +283,32 @@ State 5: <WriteB>  counter = 1    pc = [alice |-> "Done",   bob |-> "Done"]
   \end{analogy}
 \end{frame}
 
+\begin{frame}[fragile]{The idea of the fix: close the gap}
+  The like got lost because Bob could run \emph{between} Alice's read and Alice's write.
+  So we \alert{merge} the two labels into one:
+  \begin{columns}[T]
+    \column{0.47\textwidth}
+    \textbf{Before: two steps}
+\begin{lstlisting}[style=small]
+ReadA:
+  aliceSaw := counter;
+WriteA:
+  counter := aliceSaw + 1;
+\end{lstlisting}
+    \column{0.47\textwidth}
+    \textbf{After: one step}
+\begin{lstlisting}[style=small]
+IncA:
+  counter := counter + 1;
+\end{lstlisting}
+  \end{columns}
+  \begin{itemize}
+    \item \code{IncA} (``increment'') reads \emph{and} writes \code{counter} in one step: no gap for Bob.
+    \item \code{aliceSaw} is gone: Alice need not remember a number from one step to the next.
+    \item Bob changes in the same way: \code{ReadB} and \code{WriteB} become \code{IncB}.
+  \end{itemize}
+\end{frame}
+
 \begin{frame}[fragile]{The fix: one label per increment}
   \specfile{Counter2\_Atomic.tla}
   \begin{columns}[T]
@@ -257,7 +333,6 @@ No error has been found.
 \end{lstlisting}
     \small
     \begin{itemize}
-      \item Read and write now happen in \alert{one} step.
       \item Only two orderings remain: IncA then IncB, or IncB then IncA.
       \item Both end with \code{counter = 2}.
     \end{itemize}
@@ -359,33 +434,67 @@ INVARIANT Correct
 \end{frame}
 
 \begin{frame}[fragile]{Process-local variables}
+  A worker reads \code{counter} in one step and writes it in the next. In between, it has to
+  remember what it read. If all workers shared one \code{seen}, they would overwrite each other's
+  numbers, so we give each worker its \alert{own}.
+
+  \vspace{0.3em}
+  To do that, we declare \code{seen} \alert{inside} the process, just before \code{begin}:
 \begin{lstlisting}[style=small]
 process worker \in 1..N
 variables seen = 0;        \* every worker has its OWN copy
+begin
 \end{lstlisting}
+  \small
+  \begin{itemize}
+    \item You simply write \code{seen}. Behind the scenes it is a \alert{function}: one value per worker.
+    \item In a TLC trace, \code{seen = <<0, 2, 1>>} means: worker~1 saw 0, worker~2 saw 2, \dots
+  \end{itemize}
+  \begin{analogy}
+    Global = office whiteboard. Local = your notebook.
+    Only the whiteboard can cause races.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{Global or local? It depends on \emph{where} you declare it}
   \begin{columns}[T]
-    \column{0.5\textwidth}
-    \small
-    \begin{itemize}
-      \item Inside the process you simply write \code{seen}.
-      \item Behind the scenes, \code{seen} is a \alert{function}: one value per worker.
-      \item In a TLC trace: \code{seen = <<0, 2, 1>>} means worker~1 saw 0, worker~2 saw 2, worker~3 saw 1.
-    \end{itemize}
-    \column{0.46\textwidth}
-    \small
-    \begin{tabular}{p{1.6cm}p{3.6cm}}
-      \toprule
-      Global & shared by everybody: \texttt{counter}, the shelf, the forks \\
-      \midrule
-      Local & private: what \emph{I} read, how much \emph{I} want to withdraw \\
-      \bottomrule
-    \end{tabular}
+    \column{0.47\textwidth}
+    \textbf{Global \texttt{seen}: one for all}
+\begin{lstlisting}[style=tiny]
+variables counter = 0,
+          seen = 0;    \* BEFORE process
+
+process worker \in 1..2
+begin
+  ...
+\end{lstlisting}
+    \column{0.47\textwidth}
+    \textbf{Local \texttt{seen}: one per worker}
+\begin{lstlisting}[style=tiny]
+variables counter = 0;
+
+process worker \in 1..2
+variables seen = 0;    \* INSIDE process
+begin
+  ...
+\end{lstlisting}
   \end{columns}
   \vspace{0.3em}
-  \begin{analogy}
-    Global = the whiteboard in the office. Local = your own notebook. A local variable can never
-    cause a race --- only the whiteboard can.
-  \end{analogy}
+  The same three steps, with both versions:
+  \begin{center}
+  \footnotesize
+  \begin{tabular}{lccc@{\hspace{2em}}}
+    \toprule
+    Step & \texttt{counter} & global \texttt{seen} & local \texttt{seen} \\
+    \midrule
+    worker 1 reads  & 0 & \texttt{0} & \texttt{<{}<0, 0>{}>} \\
+    worker 1 writes & 1 & \texttt{0} & \texttt{<{}<0, 0>{}>} \\
+    worker 2 reads  & 1 & \alert{\texttt{1}}\rlap{ \no} & \texttt{<{}<0, 1>{}>}\rlap{ \yes} \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \small
+  Global: worker 2 \alert{overwrites} what worker 1 saw. Local: each worker keeps its own number.
 \end{frame}
 
 \begin{frame}[fragile]{Three workers: TLC still finds the lost update}
@@ -471,10 +580,26 @@ State 7: <Write(3)>  counter = 2  pc = <<"Done", "Done", "Done">>
           only touches local variables. Nobody else can see the gap.
     \item The gap that matters is between reading and writing the \alert{shared} \texttt{counter}.
   \end{itemize}
-  \begin{keyidea}
-    Rule of thumb: one label per access to \alert{shared} state that the real system does
-    separately. Local work can share a label.
-  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Rule of thumb: when do I start a new label?}
+  Ask two questions about each statement:
+  \begin{enumerate}
+    \item \textbf{Does it read or write a \alert{shared} variable?}
+          If not, it needs no label of its own: nobody else can see it happen.
+    \item \textbf{Does the real system do it \alert{separately} from the previous shared access?}
+          If so, start a new label, because others can run in between.
+  \end{enumerate}
+  For our worker, this gives two labels:
+\begin{lstlisting}[style=small]
+Read:
+  seen := counter;       \* reads shared counter
+AddWrite:                \* the real system writes later: new label
+  plusOne := seen + 1;   \* only local variables: no label of its own
+  counter := plusOne;    \* writes shared counter
+\end{lstlisting}
+  \small
+  If the real system reads and writes in one go (an atomic increment), one label is right.
 \end{frame}
 
 \begin{frame}[fragile]{Where labels are \emph{required}}
@@ -514,7 +639,7 @@ INVARIANT InRange
     \column{0.48\textwidth}
     \small
     \begin{itemize}
-      \item \code{with} picks \emph{some} \code{amount} (lecture 2) --- TLC tries both.
+      \item \code{with} picks \emph{some} \code{amount} (lecture 2). TLC tries both 1 and 2.
       \item \code{InRange == counter \in 0..4}
       \item Choosing and using the value happen in the \alert{same step}.
       \item So each worker adds 1 or 2, atomically. Result: \code{counter} ends in \code{2..4}.
@@ -531,6 +656,7 @@ INVARIANT InRange
 
 \begin{frame}[fragile]{A kettle and a cup of tea}
   \specfile{Kettle1\_NoWait.tla}
+  \vspace{-0.4em}
   \begin{columns}[T]
     \column{0.45\textwidth}
 \begin{lstlisting}[style=small]
@@ -547,10 +673,11 @@ begin
   Pour: tea := "ready";
 end process;
 \end{lstlisting}
-    \column{0.5\textwidth}
+    \vspace{-0.7em}
 \begin{lstlisting}[style=small]
 HotTea == tea = "ready" => boiled
 \end{lstlisting}
+    \column{0.5\textwidth}
 \begin{lstlisting}[style=tlc]
 Error: Invariant HotTea is violated.
 State 1: <Initial predicate>
@@ -792,7 +919,7 @@ end process;
   \end{columns}
 \end{frame}
 
-\begin{frame}[fragile]{Version 1: the baker does not wait}
+\begin{frame}[fragile,shrink=7]{Version 1: the baker does not wait}
   \specfile{Buffer1\_NoWait.tla}\quad \code{Capacity = 2}, \code{Items = 3}.\quad
   Invariant: \code{BoundedShelf == Len(shelf) <= Capacity}
   \begin{columns}[T]
@@ -1164,7 +1291,7 @@ Correct == AllDone
   \end{keyidea}
 \end{frame}
 
-\begin{frame}{Recap}
+\begin{frame}[shrink]{Recap}
   \begin{recap}
     \begin{itemize}
       \item \texttt{process Name = id} and \texttt{process name \textbackslash in Set};
