@@ -18,7 +18,7 @@ NoResult == -1
 PossibleInputs == [1..Size -> 0..MaxValue]
 
 \* The positions of the input that belong to chunk c (round robin).
-Chunk(c) == {i \in 1..Size : (i - 1) % NumWorkers + 1 = c}
+Chunk(c) == {i \in 1..Size : ((i - 1) % NumWorkers) + 1 = c}
 
 RECURSIVE SumSeq(_)
 SumSeq(s) == IF Len(s) = 0 THEN 0 ELSE Head(s) + SumSeq(Tail(s))

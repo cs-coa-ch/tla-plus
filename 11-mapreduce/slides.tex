@@ -191,7 +191,7 @@ ASSUME NumWorkers \in 1..Size          \* every worker gets at least one item
 Reducer  == 0                          \* process id of the reducer
 Workers  == 1..NumWorkers              \* process ids of the workers
 NoResult == -1                         \* "nothing here yet"
-Chunk(w) == {i \in 1..Size : (i - 1) % NumWorkers + 1 = w}   \* round robin
+Chunk(w) == {i \in 1..Size : ((i - 1) % NumWorkers) + 1 = w}   \* round robin
 \end{lstlisting}
   \begin{columns}[c]
     \column{0.5\textwidth}

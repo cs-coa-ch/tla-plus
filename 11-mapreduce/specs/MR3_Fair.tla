@@ -13,7 +13,7 @@ PossibleInputs == [1..Size -> 0..MaxValue]
 
 \* The positions of the input that worker w sums (round robin):
 \* Size = 3, NumWorkers = 2  ==>  Chunk(1) = {1, 3},  Chunk(2) = {2}
-Chunk(w) == {i \in 1..Size : (i - 1) % NumWorkers + 1 = w}
+Chunk(w) == {i \in 1..Size : ((i - 1) % NumWorkers) + 1 = w}
 
 RECURSIVE SumSeq(_)
 SumSeq(s) == IF Len(s) = 0 THEN 0 ELSE Head(s) + SumSeq(Tail(s))
