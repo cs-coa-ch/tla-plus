@@ -656,10 +656,9 @@ INVARIANT InRange
 
 \begin{frame}[fragile]{A kettle and a cup of tea}
   \specfile{Kettle1\_NoWait.tla}
-  \vspace{-0.4em}
   \begin{columns}[T]
     \column{0.45\textwidth}
-\begin{lstlisting}[style=small]
+\begin{lstlisting}[style=tiny]
 variables
   boiled = FALSE, tea = "none";
 
@@ -673,27 +672,34 @@ begin
   Pour: tea := "ready";
 end process;
 \end{lstlisting}
-    \vspace{-0.7em}
-\begin{lstlisting}[style=small]
+\begin{lstlisting}[style=tiny]
 HotTea == tea = "ready" => boiled
 \end{lstlisting}
     \column{0.5\textwidth}
-\begin{lstlisting}[style=tlc]
+    \small
+    A kettle boils water, and a person pours the tea. They act independently, so we model them as
+    \alert{two processes}.
+
+    \code{HotTea} says what we want: if the tea is ready, the water must have boiled.
+\begin{lstlisting}[style=tlc,basicstyle=\ttfamily\scriptsize\color{white}]
 Error: Invariant HotTea is violated.
 State 1: <Initial predicate>
   boiled = FALSE  tea = "none"
 State 2: <Pour>
   boiled = FALSE  tea = "ready"
 \end{lstlisting}
-    \small The person did not wait. Cold tea!
+    The person poured before the water had boiled. Cold tea!
   \end{columns}
 \end{frame}
 
 \begin{frame}[fragile]{\texttt{await}: block until a condition holds}
-  \specfile{Kettle2\_Await.tla}
+  Cold tea happens because nothing stops the person from pouring too early. In real life, you
+  \alert{wait} until the kettle has boiled. In PlusCal, you write this as \code{await}:
+
   \begin{columns}[T]
     \column{0.45\textwidth}
-\begin{lstlisting}[style=small]
+    \specfile{Kettle2\_Await.tla}\hfill{\footnotesize\yes\ no error}
+\begin{lstlisting}[style=tiny]
 process person = "person"
 begin
   WaitBoil:
@@ -702,19 +708,14 @@ begin
     tea := "ready";
 end process;
 \end{lstlisting}
-\begin{lstlisting}[style=tlc]
-No error has been found.
-\end{lstlisting}
     \column{0.5\textwidth}
     \small
     \begin{itemize}
       \item \code{await boiled;} = the step \code{WaitBoil} can only be taken when \code{boiled} is \code{TRUE}.
       \item Until then the step is \alert{disabled}: TLC simply does not take it.
       \item Other processes keep running meanwhile.
-      \item \code{when} is a synonym for \code{await}.
     \end{itemize}
   \end{columns}
-  \vspace{0.3em}
   \begin{center}
   \begin{tikzpicture}[node distance=14mm]
     \node[snap] (s0) {boiled = FALSE\\person at WaitBoil};
@@ -727,37 +728,71 @@ No error has been found.
   \end{center}
 \end{frame}
 
+\begin{frame}[fragile]{\texttt{when}: another word for \texttt{await}}
+  PlusCal has two words for waiting. These two processes do \alert{exactly the same}:
+  \begin{columns}[T]
+    \column{0.47\textwidth}
+    \textbf{With \texttt{await}}
+\begin{lstlisting}[style=small]
+process person = "person"
+begin
+  WaitBoil:
+    await boiled;
+  Pour:
+    tea := "ready";
+end process;
+\end{lstlisting}
+    \column{0.47\textwidth}
+    \textbf{With \texttt{when}}
+\begin{lstlisting}[style=small]
+process person = "person"
+begin
+  WaitBoil:
+    when boiled;
+  Pour:
+    tea := "ready";
+end process;
+\end{lstlisting}
+  \end{columns}
+  \begin{itemize}
+    \item Read both as: ``wait here until \code{boiled} is \code{TRUE}, then go on.''
+    \item \code{when} is \alert{not} an \code{if}: it never skips anything, it waits.
+    \item Why two words? The first version of PlusCal only had \code{when}; \code{await} was added
+          later, and both still work. We use \code{await}.
+  \end{itemize}
+\end{frame}
+
 % =====================================================================
 \section{Locks: keeping others out}
 % =====================================================================
 
 \begin{frame}[fragile]{A naive lock: a flag}
-  Goal: two processes, a \alert{critical section} (CS) that only one may enter at a time.
-  \specfile{Lock1\_Flag.tla}
+  \small
+  Some code is only safe if \alert{one process at a time} runs it, for example reading and then
+  writing \code{counter}. Such a piece of code is called a \alert{critical section} (CS).
+  A \alert{lock} guards it: while one process is inside, the other has to wait outside.
   \begin{columns}[T]
-    \column{0.45\textwidth}
-\begin{lstlisting}[style=small]
+    \column{0.36\textwidth}
+    \specfile{Lock1\_Flag.tla}
+\begin{lstlisting}[style=tiny]
 variables locked = FALSE;
 
 process p \in {1, 2}
 begin
-  Check:
-    await ~locked;
-  Take:
-    locked := TRUE;
-  CS:
-    skip;
-  Release:
-    locked := FALSE;
+  Check:   await ~locked;
+  Take:    locked := TRUE;
+  CS:      skip;  \* the work
+  Release: locked := FALSE;
 end process;
 \end{lstlisting}
-    \column{0.5\textwidth}
+    \column{0.59\textwidth}
     \small
     \begin{itemize}
       \item ``Wait until the lock looks free, then take it.''
-      \item ``In the CS'' = \code{pc[self] = "CS"}.
+      \item \code{skip} stands for the real work.
+      \item Never may both processes be at label \code{CS}:
     \end{itemize}
-\begin{lstlisting}[style=small]
+\begin{lstlisting}[style=tiny]
 MutualExclusion ==
   ~(pc[1] = "CS" /\ pc[2] = "CS")
 \end{lstlisting}
@@ -767,19 +802,125 @@ MutualExclusion ==
   \end{columns}
 \end{frame}
 
+\begin{frame}[fragile]{The lock as a state machine: one process}
+  Each process walks through its labels, one arrow = one step:
+  \begin{center}
+  \begin{tikzpicture}[
+      place/.style={draw=tlaBlue, fill=tlaBlue!6, rounded corners=3pt, align=center,
+        minimum width=17mm, minimum height=11mm, font=\footnotesize},
+      lab/.style={font=\scriptsize, align=center}]
+    \node[place, draw=tlaBlue, fill=tlaBlue!25] (check) at (0,0)    {\texttt{Check}\\outside};
+    \node[place, draw=tlaOrange, fill=tlaOrange!25] (take)  at (3.0,0)  {\texttt{Take}\\at the door};
+    \node[place, draw=tlaGreen, fill=tlaGreen!25] (cs) at (5.9,0) {\texttt{CS}\\\textbf{inside}};
+    \node[place, draw=tlaKeyword, fill=tlaKeyword!20] (rel)   at (8.8,0)  {\texttt{Release}\\leaving};
+    \node[place, draw=tlaGray, fill=white] (done)  at (11.6,0) {\texttt{Done}\\gone};
+    \draw[trans] (check) -- node[lab, above] {lock\\is free} (take);
+    \draw[trans] (take)  -- node[lab, above] {lock it} (cs);
+    \draw[trans] (cs)    -- node[lab, above] {work} (rel);
+    \draw[trans] (rel)   -- node[lab, above] {unlock\\it} (done);
+    \draw[trans, tlaRed, dashed] (check.south west) to[out=-110,in=-70,looseness=1.2]
+      node[lab, below, text=tlaRed] {lock is taken: wait} (check.south east);
+  \end{tikzpicture}
+  \end{center}
+  \vspace{-0.8em}
+  \begin{columns}[T]
+    \column{0.36\textwidth}
+\begin{lstlisting}[style=tiny,basicstyle=\ttfamily\tiny]
+variables locked = FALSE;
+
+process p \in {1, 2}
+begin
+(@\hlline{tlaBlue!25}@)  Check:   await ~locked;
+(@\hlline{tlaOrange!25}@)  Take:    locked := TRUE;
+(@\hlline{tlaGreen!25}@)  CS:      skip;  \* the work
+(@\hlline{tlaKeyword!20}@)  Release: locked := FALSE;
+end process;
+\end{lstlisting}
+    \column{0.6\textwidth}
+    \small
+    \begin{itemize}
+      \item Same color = same label: each label in the code is one box. PlusCal adds \code{Done} itself.
+      \item A process is always in exactly one box: the label it will run \alert{next}.
+      \item Every process starts at \code{Check}.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Two processes: three of many possible runs}
+  \footnotesize
+  Now a \alert{state} has three parts: where process 1 is, where process 2 is, and the lock.\\
+  There are \alert{many} possible runs. Here are three of them; they differ in \alert{who moves next}:
+  \begin{center}
+  \begin{tikzpicture}[
+      st/.style={draw=tlaBlue, fill=tlaBlue!6, rounded corners=2pt, align=left,
+        minimum width=14mm, font=\tiny, inner sep=2.5pt},
+      good/.style={st, draw=tlaGreen, fill=tlaGreen!10},
+      bad/.style={st, draw=tlaRed, fill=tlaRed!8},
+      lab/.style={font=\tiny, align=center, inner sep=2pt},
+      num/.style={font=\tiny\bfseries, text=tlaGray, inner sep=1pt},
+      verdict/.style={font=\scriptsize, anchor=west, inner sep=0pt}]
+    \newcommand{\st}[3]{1: \texttt{#1}\\2: \texttt{#2}\\#3}
+    \newcommand{\open}{\textcolor{tlaGreen}{\faLockOpen}\ free}
+    \newcommand{\shut}{\textcolor{tlaRed}{\faLock}\ locked}
+    % common start
+    \node[st]   (s1) at (0,0)       {\st{Check}{Check}{\open}};
+    \node[st]   (s2) at (3.0,0)     {\st{Take}{Check}{\open}};
+    % run A: good, process 1 first
+    \node[good] (a3) at (6.0,1.6)   {\st{CS}{Check}{\shut}};
+    \node[good] (a4) at (9.0,1.6)   {\st{Done}{Check}{\open}};
+    \node[good] (a5) at (12.0,1.6)  {\st{Done}{CS}{\shut}};
+    % run B: bad
+    \node[bad]  (b3) at (6.0,0)     {\st{Take}{Take}{\open}};
+    \node[bad]  (b4) at (9.0,0)     {\st{CS}{Take}{\shut}};
+    \node[bad, very thick] (b5) at (12.0,0) {\st{\textbf{CS}}{\textbf{CS}}{\shut}};
+    % run C: good, process 2 first
+    \node[good] (c2) at (3.0,-1.9)  {\st{Check}{Take}{\open}};
+    \node[good] (c3) at (6.0,-1.9)  {\st{Check}{CS}{\shut}};
+    \node[good] (c4) at (9.0,-1.9)  {\st{Check}{Done}{\open}};
+    \node[good] (c5) at (12.0,-1.9) {\st{CS}{Done}{\shut}};
+    \foreach \n/\k in {s1/1, s2/2, b3/3, b4/4, b5/5}
+      \node[num, below=0.4mm of \n] {State \k};
+    \draw[trans] (s1) -- node[lab, above] {1 checks} (s2);
+    \draw[trans, tlaGreen] (s2.north east) -- node[lab, above left] {1 locks} (a3.west);
+    \draw[trans, tlaGreen, dashed] (a3) -- node[lab, above] {1 works,\\unlocks} (a4);
+    \draw[trans, tlaGreen, dashed] (a4) -- node[lab, above] {2 checks,\\locks} (a5);
+    \draw[trans, tlaRed] (s2) -- node[lab, above] {2 checks} (b3);
+    \draw[trans, tlaRed] (b3) -- node[lab, above] {1 locks} (b4);
+    \draw[trans, tlaRed] (b4) -- node[lab, above] {2 locks} (b5);
+    \draw[trans, tlaGreen] (s1.south east) -- node[lab, below left] {2 checks} (c2.west);
+    \draw[trans, tlaGreen] (c2) -- node[lab, above] {2 locks} (c3);
+    \draw[trans, tlaGreen, dashed] (c3) -- node[lab, above] {2 works,\\unlocks} (c4);
+    \draw[trans, tlaGreen, dashed] (c4) -- node[lab, above] {1 checks,\\locks} (c5);
+    \node[verdict, text=tlaGreen] at (5.3,2.3)
+      {\yes\ \textbf{Run A, good:} 2 waits outside until 1 is gone};
+    \node[verdict, text=tlaRed]   at (5.3,-0.95)
+      {\no\ \textbf{Run B, bad:} 2 checks before 1 has locked. Both are inside!};
+    \node[verdict, text=tlaGreen] at (2.3,-2.6)
+      {\yes\ \textbf{Run C, good:} 2 goes first, and 1 waits outside until 2 is gone};
+  \end{tikzpicture}
+  \end{center}
+  \vspace{-0.8em}
+  \scriptsize Dashed arrow = several steps at once.
+\end{frame}
+
 \begin{frame}[fragile]{TLC: both get in}
-\begin{lstlisting}[style=tlc]
-Error: Invariant MutualExclusion is violated.
+\begin{lstlisting}[style=tlc,basicstyle=\ttfamily\scriptsize\color{white}]
+Error: Invariant MutualExclusion is violated.                  (abridged)
 State 1: <Initial predicate>  locked = FALSE  pc = <<"Check", "Check">>
 State 2: <Check(1)>           locked = FALSE  pc = <<"Take",  "Check">>
 State 3: <Check(2)>           locked = FALSE  pc = <<"Take",  "Take">>
 State 4: <Take(1)>            locked = TRUE   pc = <<"CS",    "Take">>
 State 5: <Take(2)>            locked = TRUE   pc = <<"CS",    "CS">>
-                                                               (abridged)
 \end{lstlisting}
-  \begin{keyidea}[Check-then-act]
-    The same pattern as the lost update: we \alert{look} in one step and \alert{act} in another.
-    What we saw may be outdated when we act.
+  \small
+  \begin{itemize}
+    \item We \alert{check} in \code{Check}: is \code{locked} \code{FALSE}? Both see ``free'' (states 2 and 3).
+    \item We \alert{act} in \code{Take}: \code{locked := TRUE}. Process 1 does so in state 4.
+    \item Process 2 does not check again. It still believes ``free'' and walks in (state 5).
+  \end{itemize}
+  \begin{keyidea}[Check-then-act: the same pattern as the lost update]
+    Alice read \texttt{counter} in one step and wrote it in the next. In between, Bob changed it.
+    Here, \texttt{locked} changes between \texttt{Check} and \texttt{Take}.
   \end{keyidea}
 \end{frame}
 
@@ -815,72 +956,6 @@ No error has been found.
       ``vacant'' sign and then locking.
     \end{analogy}
   \end{columns}
-\end{frame}
-
-\begin{frame}[fragile]{Without test-and-set? Peterson's algorithm (1981)}
-  \specfile{Peterson1.tla}\quad Only plain reads and writes, one shared access per label:
-  \begin{columns}[T]
-    \column{0.34\textwidth}
-\begin{lstlisting}[style=tiny]
-variables
-  flag = [q \in {1, 2}
-          |-> FALSE],
-  turn = 1;
-define
-  Other(q) == 3 - q
-end define;
-\end{lstlisting}
-    \footnotesize
-    \begin{itemize}
-      \item \code{flag[q]}: process \code{q} wants to enter (a function, lecture 3).
-      \item \code{Other(q)}: the other process, 1 $\leftrightarrow$ 2.
-    \end{itemize}
-\begin{lstlisting}[style=tlc]
-No error has been found.
-\end{lstlisting}
-    \column{0.36\textwidth}
-\begin{lstlisting}[style=tiny]
-process proc \in {1, 2}
-begin
-  SetFlag:
-    flag[self] := TRUE;
-  SetTurn:
-    turn := Other(self);
-  Wait:
-    await flag[Other(self)] = FALSE
-          \/ turn = self;
-  CS:
-    skip;
-  Exit:
-    flag[self] := FALSE;
-end process;
-\end{lstlisting}
-    \column{0.26\textwidth}
-    \footnotesize
-    \begin{itemize}
-      \item I may enter if the other does not want to, \emph{or} it is my turn.
-      \item If both want in, \code{turn} decides: whoever wrote \code{turn}
-            \alert{last} gave way and has to wait.
-    \end{itemize}
-  \end{columns}
-\end{frame}
-
-\begin{frame}{Peterson in everyday words}
-  \begin{analogy}[Two people at a narrow door]
-    \begin{enumerate}
-      \item ``I'd like to go through.'' \hfill (\texttt{flag[self] := TRUE})
-      \item ``But please, \emph{you} go first.'' \hfill (\texttt{turn := Other(self)})
-      \item I wait until you don't want to go, or until you said ``you first'' after me.
-    \end{enumerate}
-  \end{analogy}
-  \begin{itemize}
-    \item If both are polite at the same time, the \emph{later} ``you first'' wins: exactly one goes.
-    \item TLC checked \alert{every} interleaving of the 2 $\times$ 5 steps. You could not do that by hand.
-  \end{itemize}
-  \begin{tryit}
-    Swap the steps \texttt{SetFlag} and \texttt{SetTurn} (\specfile{Peterson2\_Swapped.tla}).
-    Predict: does it still work? Then run TLC.
-  \end{tryit}
 \end{frame}
 
 % =====================================================================
@@ -919,28 +994,28 @@ end process;
   \end{columns}
 \end{frame}
 
-\begin{frame}[fragile,shrink=7]{Version 1: the baker does not wait}
-  \specfile{Buffer1\_NoWait.tla}\quad \code{Capacity = 2}, \code{Items = 3}.\quad
-  Invariant: \code{BoundedShelf == Len(shelf) <= Capacity}
+\begin{frame}[fragile]{Version 1: the baker does not wait}
+  \footnotesize
+  The \alert{customer} waits until there is bread (\code{await}). The \alert{baker} never looks whether
+  there is space.
+  Can the shelf overflow? We check \code{BoundedShelf}.
+  \hfill\specfile{Buffer1\_NoWait.tla}
   \begin{columns}[T]
-    \column{0.45\textwidth}
+    \column{0.47\textwidth}
 \begin{lstlisting}[style=tiny]
 variables
   shelf = <<>>, baked = 0, eaten = 0;
-
 process baker = "baker"
 begin
   Bake:
     while baked < Items do
       Put:
-        shelf := Append(shelf,
-                        baked + 1);
+        shelf := Append(shelf, baked + 1);
         baked := baked + 1;
     end while;
 end process;
 \end{lstlisting}
-    \footnotesize The baker puts three loaves on the shelf before the customer takes any.
-    \column{0.45\textwidth}
+    \column{0.47\textwidth}
 \begin{lstlisting}[style=tiny]
 process customer = "customer"
 begin
@@ -951,36 +1026,32 @@ begin
         shelf := Tail(shelf);
         eaten := eaten + 1;
     end while;
-end process;
-\end{lstlisting}
-\begin{lstlisting}[style=tlc,basicstyle=\ttfamily\scriptsize\color{white}]
-Error: Invariant BoundedShelf
-       is violated.
-... shelf = <<1, 2, 3>> (abridged)
+end process; ...
+(@\hlnew@)BoundedShelf == Len(shelf) <= Capacity
 \end{lstlisting}
   \end{columns}
+\begin{lstlisting}[style=tlc,basicstyle=\ttfamily\scriptsize\color{white}]
+Error: Invariant BoundedShelf is violated.   ... shelf = <<1, 2, 3>>   (abridged)
+\end{lstlisting}
+  \vspace{-0.7em}
+  Yes! Here \code{Capacity = 2} and \code{Items = 3}: the baker bakes all three before the customer takes any.
 \end{frame}
 
 \begin{frame}[fragile]{Version 2: both wait}
-  \specfile{Buffer2\_Await.tla}\quad One added line:
+  Now the baker waits too. We add \alert{one line}:
 \begin{lstlisting}[style=small]
-      Put:
-        (@\alert{await Len(shelf) < Capacity;}@)    \* wait for space
-        shelf := Append(shelf, baked + 1);
-        baked := baked + 1;
+Put:
+(@\hlnew@)  await Len(shelf) < Capacity;    \* wait for space
+  shelf := Append(shelf, baked + 1);
+  baked := baked + 1;
 \end{lstlisting}
-\begin{lstlisting}[style=tlc]
-Model checking completed. No error has been found.
-\end{lstlisting}
+  \vspace{0.5em}
   \begin{itemize}
-    \item The baker's \code{Put} is disabled while the shelf is full.
-    \item The customer's \code{Take} is disabled while the shelf is empty.
-    \item Both finish: the baker after 3 loaves, the customer after eating 3.
+    \item Shelf full: the \textbf{baker} waits.
+    \item Shelf empty: the \textbf{customer} waits.
+    \item[\yes] TLC finds no error: the shelf never overflows.
   \end{itemize}
-  \begin{keyidea}
-    \texttt{await} is how a spec says ``\emph{this step needs a precondition}''.
-    Missing awaits are a classic source of overflow and underflow bugs.
-  \end{keyidea}
+  \hfill\specfile{Buffer2\_Await.tla}
 \end{frame}
 
 % =====================================================================
@@ -988,20 +1059,61 @@ Model checking completed. No error has been found.
 % =====================================================================
 
 \begin{frame}[fragile]{What is a deadlock?}
+  \begin{columns}[c]
+    \column{0.55\textwidth}
+    A \textbf{deadlock} is a state in which \alert{no step is possible},
+    but not all processes are \code{"Done"}.
+    \vspace{0.5em}
+
+    Typically, everybody is waiting (\code{await}) for somebody else.
+    \vspace{0.5em}
+    \begin{analogy}
+      Four cars arrive at a crossing at the same time. Each politely waits for the car on its
+      right. Nobody ever moves.
+    \end{analogy}
+    \column{0.4\textwidth}
+    \centering
+    \begin{tikzpicture}[
+        car/.pic={
+          \fill[#1, rounded corners=2.5pt] (-0.25,-0.42) rectangle (0.25,0.42);
+          \fill[white, opacity=0.75, rounded corners=1pt] (-0.18,0.12) rectangle (0.18,0.27);
+          \fill[white, opacity=0.45, rounded corners=1pt] (-0.18,-0.33) rectangle (0.18,-0.24);},
+        waits/.style={-{Latex[length=2.2mm]}, very thick, tlaRed, dashed}]
+      % roads
+      \fill[tlaGray!25] (-0.85,-2.5) rectangle (0.85,2.5);
+      \fill[tlaGray!25] (-2.5,-0.85) rectangle (2.5,0.85);
+      \foreach \a in {0,90,180,270} {
+        \draw[white, thick, dashed, rotate=\a] (0,0.95) -- (0,2.5);
+        \draw[white, line width=1.5pt, rotate=\a] (-0.8,0.9) -- (-0.05,0.9);
+      }
+      % cars, each in the right-hand lane, facing the crossing
+      \pic at (0.42,-1.45) {car=tlaBlue};
+      \pic[rotate=90]  at (1.45,0.42)  {car=tlaOrange};
+      \pic[rotate=180] at (-0.42,1.45) {car=tlaGreen};
+      \pic[rotate=270] at (-1.45,-0.42) {car=tlaKeyword};
+      % who waits for whom: always the car on the right
+      \draw[waits] (0.75,-1.45) to[bend right=35] (1.5,0.1);
+      \draw[waits] (1.45,0.75) to[bend right=35] (-0.1,1.5);
+      \draw[waits] (-0.75,1.45) to[bend right=35] (-1.5,-0.1);
+      \draw[waits] (-1.45,-0.75) to[bend right=35] (0.1,-1.5);
+    \end{tikzpicture}
+
+    \scriptsize\textcolor{tlaRed}{\textbf{- - >}} = waits for
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{TLC looks for deadlocks}
   \begin{itemize}
-    \item A \textbf{deadlock} is a state in which \alert{no step is possible},
-          but not all processes are \code{"Done"}.
-    \item Typically: everybody is waiting (\code{await}) for somebody else.
     \item TLC checks for deadlocks \alert{by default} --- you don't need to write anything.
     \item Processes that all reached \code{"Done"} are \emph{finished}, not deadlocked.
   \end{itemize}
-  \begin{analogy}
-    Four cars at a four-way stop, each politely waiting for the car on its right.
-  \end{analogy}
-  \small
-  Some systems are \emph{meant} to stop (e.g.\ a server waiting for requests that never come).
+  \vspace{0.5em}
+  Some systems are \emph{meant} to stop, for example a server waiting for requests that never come.
   Then switch the check off:
-  \texttt{CHECK\_DEADLOCK FALSE} in the \texttt{.cfg}, or \texttt{-deadlock} on the command line.
+  \begin{itemize}
+    \item in the \texttt{.cfg}: \texttt{CHECK\_DEADLOCK FALSE}
+    \item or on the command line: \texttt{-deadlock}
+  \end{itemize}
 \end{frame}
 
 \begin{frame}[fragile]{A customer who is never satisfied}
@@ -1025,27 +1137,69 @@ State n:  shelf = <<>>  baked = 3  eaten = 3
 \end{frame}
 
 \begin{frame}{The dining philosophers}
-  \begin{columns}[T]
-    \column{0.45\textwidth}
+  \begin{columns}[c]
+    \column{0.5\textwidth}
     \centering
-    \begin{tikzpicture}
-      \draw[tlaGray, fill=tlaGray!8] (0,0) circle (1.4);
-      \foreach \i/\a in {1/90, 2/330, 3/210} {
-        \node[snap, minimum width=10mm, minimum height=7mm, align=center, font=\small] (p\i) at (\a:2.0) {P\i};
+    \begin{tikzpicture}[scale=1.12]
+      \definecolor{wood}{HTML}{C89B6D}
+      \definecolor{woodDark}{HTML}{8D6239}
+      \definecolor{pasta}{HTML}{F2C14E}
+      \definecolor{skin}{HTML}{F3D3B3}
+      % philosophers, seen from above and facing the table. Their left fork really is on
+      % their left: the seats 1, 2, 3 go counter-clockwise.
+      \foreach \i/\a/\c in {1/90/tlaBlue, 2/210/tlaGreen, 3/330/tlaKeyword} {
+        \begin{scope}[shift={(\a:2.2)}, rotate=\a+90]
+          \draw[\c, line width=5pt, line cap=round] (-0.5,0.02) to[bend left=20] (-0.52,0.5);
+          \draw[\c, line width=5pt, line cap=round] (0.5,0.02) to[bend right=20] (0.52,0.5);
+          \fill[\c] (0,0) ellipse (0.66 and 0.3);
+        \end{scope}
       }
-      \foreach \f/\a in {2/30, 3/270, 1/150} {
-        \draw[tlaOrange, line width=2pt] (\a:0.85) -- (\a:1.3);
-        \node[font=\small\bfseries, text=tlaOrange] at (\a:1.7) {F\f};
+      % table
+      \fill[black!15] (0.05,-0.06) circle (1.78);
+      \draw[woodDark, line width=1.6pt, fill=wood] (0,0) circle (1.75);
+      \foreach \r in {0.45,0.95,1.5} \draw[woodDark!45, thin] (0,0) circle (\r);
+      \foreach \i/\a/\c in {1/90/tlaBlue, 2/210/tlaGreen, 3/330/tlaKeyword} {
+        % hands on the table, and the head
+        \begin{scope}[shift={(\a:2.2)}, rotate=\a+90]
+          \fill[skin, draw=woodDark, thin] (-0.52,0.56) circle (0.1);
+          \fill[skin, draw=woodDark, thin] (0.52,0.56) circle (0.1);
+        \end{scope}
+        \node[circle, fill=skin, draw=\c, line width=1.4pt, inner sep=0pt, minimum size=6.5mm,
+          font=\small\bfseries, text=\c] at (\a:2.23) {P\i};
+        % plate with spaghetti
+        \begin{scope}[shift={(\a:1.02)}, rotate=\a]
+          \draw[tlaGray!60, fill=white] (0,0) circle (0.43);
+          \draw[tlaGray!35] (0,0) circle (0.33);
+          \foreach \t in {0,40,...,320}
+            \draw[pasta, line width=1.3pt, line cap=round, rotate=\t] (0.03,0.02) to[bend left=70] (0.24,0.06);
+          \draw[pasta!80!tlaOrange, line width=0.9pt] (0,0) circle (0.13);
+          \fill[tlaRed!80!black] (0.07,0.05) circle (0.06) (-0.08,0.03) circle (0.055) (0.01,-0.09) circle (0.055);
+        \end{scope}
       }
+      % forks between the plates, tines towards the middle
+      \foreach \f/\a in {1/30, 2/150, 3/270} {
+        \begin{scope}[rotate=\a-90, line cap=round]
+          \draw[black!75, line width=2pt]   (0,1.55) -- (0,1.05);
+          \draw[black!75, line width=1.1pt] (-0.1,0.72) -- (-0.1,0.93) to[bend right=40] (0,1.05)
+            to[bend right=40] (0.1,0.93) -- (0.1,0.72) (0,1.05) -- (0,0.72);
+        \end{scope}
+        \node[circle, fill=tlaOrange, text=white, inner sep=0pt, minimum size=4.5mm,
+          font=\scriptsize\bfseries] at (\a:2.05) {\f};
+      }
+      % P1's two forks
+      \draw[trans, tlaBlue] (0.75,2.3) to[bend left=25] node[above right, font=\scriptsize, inner sep=1pt] {P1's left} (1.72,1.3);
+      \draw[trans, tlaBlue] (-0.75,2.3) to[bend right=25] node[above left, font=\scriptsize, inner sep=1pt] {P1's right} (-1.72,1.3);
     \end{tikzpicture}
-    \column{0.52\textwidth}
+    \column{0.47\textwidth}
+    \small
     \begin{itemize}
-      \item $N$ philosophers around a round table, one fork \emph{between} neighbours.
+      \item $N$ philosophers sit around a round table, one fork \emph{between} neighbours.
       \item To eat, a philosopher needs \alert{both} forks: left and right.
-      \item Philosopher $p$: left fork $p$, right fork $p+1$ (and $N$'s right fork is fork 1).
-      \item Then think, get hungry, eat again, forever.
+      \item Philosopher $p$ has fork $p$ on the left and fork $p+1$ on the right.
+            The last one shares fork 1 with P1.
+      \item They think, get hungry, eat, and start again, forever.
     \end{itemize}
-    \small Stands for: processes that need \alert{two locks} (two bank accounts, two files, two DB rows).
+    Stands for: processes that need \alert{two locks} (two bank accounts, two files, two DB rows).
   \end{columns}
 \end{frame}
 
@@ -1103,11 +1257,11 @@ State 7:  forks = <<1, 2, 3>>
     \centering
     \begin{tikzpicture}
       \node[badsnap] (p1) at (90:1.5) {P1 holds 1};
-      \node[badsnap] (p2) at (330:1.5) {P2 holds 2};
-      \node[badsnap] (p3) at (210:1.5) {P3 holds 3};
-      \draw[trans, tlaRed] (p1) to[bend left=20] node[right,font=\scriptsize]{waits for 2} (p2);
-      \draw[trans, tlaRed] (p2) to[bend left=20] node[below,font=\scriptsize]{waits for 3} (p3);
-      \draw[trans, tlaRed] (p3) to[bend left=20] node[left,font=\scriptsize]{waits for 1} (p1);
+      \node[badsnap] (p2) at (210:1.5) {P2 holds 2};
+      \node[badsnap] (p3) at (330:1.5) {P3 holds 3};
+      \draw[trans, tlaRed] (p1) to[bend right=20] node[left,font=\scriptsize]{waits for 2} (p2);
+      \draw[trans, tlaRed] (p2) to[bend right=20] node[below,font=\scriptsize]{waits for 3} (p3);
+      \draw[trans, tlaRed] (p3) to[bend right=20] node[right,font=\scriptsize]{waits for 1} (p1);
     \end{tikzpicture}
     \column{0.55\textwidth}
     \small
@@ -1152,38 +1306,59 @@ No error has been found.
 \end{frame}
 
 \begin{frame}[fragile]{Fix 2: the polite philosopher, with \texttt{goto}}
-  \specfile{Philosophers3\_Polite.tla}
+  \small
+  The deadlock happened because everybody \alert{held} one fork while \alert{waiting} for the other.
+  A polite philosopher does not do that: if the right fork is taken, they put the left one back and
+  start over.
   \begin{columns}[T]
-    \column{0.52\textwidth}
+    \column{0.5\textwidth}
 \begin{lstlisting}[style=tiny]
-  Think:
-    while TRUE do
-      TakeLeft:
-        await forks[LeftFork(self)] = 0;
-        forks[LeftFork(self)] := self;
-      TakeRight:
-        if forks[RightFork(self)] = 0 then
-          forks[RightFork(self)] := self;
-        else
-          forks[LeftFork(self)] := 0;
-          goto Think;          \* start over
-        end if;
-      Eat:           \* label needed
-        skip;
-      ...
+Think:
+  while TRUE do
+    TakeLeft:
+      await forks[LeftFork(self)] = 0;
+      forks[LeftFork(self)] := self;
+    TakeRight:
+      if forks[RightFork(self)] = 0 then
+        forks[RightFork(self)] := self;
+      else
+(@\hlnew@)        forks[LeftFork(self)] := 0;
+(@\hlnew@)        goto Think;
+      end if;
+    Eat: ...
 \end{lstlisting}
-    \column{0.45\textwidth}
-    \small
-    \begin{itemize}
-      \item \code{goto L;} jumps to label \code{L}; the jump is part of the current step.
-      \item The statement after a \code{goto} (or after an \code{if} containing one) must have a label.
-      \item \code{TakeRight} is never blocked, so nobody holds a fork while waiting.
-            TLC: \alert{no deadlock}.
-    \end{itemize}
-    \begin{pitfall}
-      Use \texttt{goto} sparingly. Like in C, it makes code hard to follow.
-    \end{pitfall}
+    \column{0.46\textwidth}
+    \begin{enumerate}
+      \item Wait for the left fork and take it, as before.
+      \item Look at the right fork. Is it free? Take it and eat.
+      \item Is it taken? \alert{Put the left fork back} and go back to \code{Think}.
+    \end{enumerate}
+    \vspace{0.3em}
+    \yes\ TLC: no deadlock. Nobody holds a fork while waiting.
+
+    \vspace{0.3em}
+    \specfile{Philosophers3\_Polite.tla}
   \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{goto}: jump to a label}
+  \begin{itemize}
+    \item \code{goto Think;} means: the next step of this process starts at label \code{Think}.
+    \item The jump is part of the \alert{current} step. Here, putting the fork back and jumping
+          happen together.
+    \item The statement after a \code{goto}, or after an \code{if} that contains one, needs a label:
+  \end{itemize}
+\begin{lstlisting}[style=small]
+      else
+        forks[LeftFork(self)] := 0;
+        goto Think;
+      end if;
+(@\hlnew@)    Eat:                    \* label needed here
+      skip;
+\end{lstlisting}
+  \begin{pitfall}
+    Use \texttt{goto} sparingly. Like in C, it makes code hard to follow.
+  \end{pitfall}
 \end{frame}
 
 % =====================================================================
@@ -1242,10 +1417,12 @@ Correct == AllDone
 
 \begin{frame}[fragile]{Procedures: the rules}
   \begin{itemize}
-    \item The statement after a \code{call} must have a \alert{label} (that is where \code{return} comes back to).
+    \item The statement after a \code{call} needs a \alert{label}: \code{return} comes back there.
     \item The procedure body starts with a label; \code{return} ends a step.
     \item The translation keeps a \emph{call stack} (a sequence) $\Rightarrow$ \code{EXTENDS Sequences}.
-    \item In a trace, \code{pc[1] = "Read"} may mean ``worker 1 is inside \code{Add}, at \code{Read}''.
+    \item A trace also shows the labels \alert{inside} a procedure. On the last slide, \code{Read} is a label
+          of our procedure \code{Add}. So \code{pc[1] = "Read"} means: worker 1 has called \code{Add}
+          and will run \code{Read} next.
   \end{itemize}
   \vspace{0.3em}
   \begin{center}
@@ -1300,7 +1477,7 @@ Correct == AllDone
       \item \alert{One label = one atomic step.} Between steps, anything may interleave.
             Labels are claims about what the real system does atomically.
       \item \texttt{await} disables a step until its condition holds.
-      \item Check-then-act in two steps is a bug (lost update, naive lock); fix it with atomicity or an algorithm like Peterson's.
+      \item Check-then-act in two steps is a bug (lost update, naive lock). Fix it by checking and acting in one atomic step.
       \item Deadlock = nobody can move but not all are done. TLC checks it by default.
             Fix by ordering resources (or by backing off with \texttt{goto}).
       \item \texttt{procedure} / \texttt{call} / \texttt{return}: label after each \texttt{call}; needs \texttt{Sequences}.
@@ -1313,27 +1490,23 @@ Correct == AllDone
     Run \texttt{CounterLabels1}, \texttt{2} and \texttt{3}. Compare the number of distinct states
     TLC reports. Then change the process set to \texttt{1..3} and run again. What grows fastest?
   \end{tryit}
-  \begin{tryit}[Exercise 2 --- Peterson, broken]
-    Run \texttt{Peterson2\_Swapped.tla}. Read the error trace and explain in one sentence
-    \emph{why} swapping two lines lets both processes in.
-  \end{tryit}
-  \begin{tryit}[Exercise 3 --- the shelf]
+  \begin{tryit}[Exercise 2 --- the shelf]
     In \texttt{Buffer2\_Await.tla}, add an invariant saying that the customer never eats
     more loaves than were baked. Then try \texttt{Capacity = 1}. Is the spec still correct?
   \end{tryit}
 \end{frame}
 
 \begin{frame}{Exercises (2/2)}
-  \begin{tryit}[Exercise 4 --- four philosophers]
+  \begin{tryit}[Exercise 3 --- four philosophers]
     Run \texttt{Philosophers1\_Deadlock} with \texttt{N = 4}. Then make only philosopher \texttt{N}
     take its \emph{right} fork first (``one left-handed philosopher''). Does the deadlock disappear?
   \end{tryit}
-  \begin{tryit}[Exercise 5 --- procedures and races]
+  \begin{tryit}[Exercise 4 --- procedures and races]
     In \texttt{Procedure1\_Add.tla}, delete the labels \texttt{Acquire} and \texttt{Release}
     together with their statements (keep \texttt{return}!). Predict the smallest final \texttt{counter} TLC
     can reach. Then check your prediction with an invariant.
   \end{tryit}
-  \begin{tryit}[Exercise 6 --- a lock as procedures (harder)]
+  \begin{tryit}[Exercise 5 --- a lock as procedures (harder)]
     Rewrite \texttt{Lock2\_Atomic.tla} with two procedures \texttt{Lock()} and \texttt{Unlock()}
     and let each process enter the critical section twice. Check \texttt{MutualExclusion}
     (careful: what is \texttt{pc[self]} while inside the critical section now?).
