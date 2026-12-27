@@ -1136,6 +1136,49 @@ State n:  shelf = <<>>  baked = 3  eaten = 3
   \end{itemize}
 \end{frame}
 
+\begin{frame}[fragile]{Stuck, but no deadlock?}
+  The same hungry customer, but now there is also a \alert{clock} on the wall:
+\begin{lstlisting}[style=small]
+process clock = "clock"
+begin
+  Tick:
+    while TRUE do
+      hour := (hour + 1) % 12;          \* always possible
+    end while;
+end process;
+\end{lstlisting}
+  \begin{itemize}
+    \item The customer still waits forever for bread.
+    \item But TLC reports \alert{no deadlock}: the clock can always move, and a deadlock
+          means that \emph{nobody} can move.
+  \end{itemize}
+  Real systems are full of such clocks: timers, background jobs, health checks.
+  They hide that somebody is stuck.
+  \hfill\specfile{Buffer4\_Clock.tla}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{ENABLED}: can this process move?}
+  \small
+  \code{ENABLED customer} is \code{TRUE} in a state if the customer can take a step there.
+  We use it in an invariant: when the baker is done, the customer must still be able to move.
+\begin{lstlisting}[style=small]
+CustomerNotStuck == pc["baker"] = "Done" => ENABLED customer
+\end{lstlisting}
+\begin{lstlisting}[style=tlc,basicstyle=\ttfamily\scriptsize\color{white}]
+Error: Invariant CustomerNotStuck is violated.
+... shelf = <<>>   pc = [baker |-> "Done", customer |-> "Take", clock |-> "Tick"]
+\end{lstlisting}
+  \begin{itemize}
+    \item Use the \alert{name} of the process, without quotes: \code{customer}, not \code{"customer"}.
+    \item Write it \emph{after} the translation, because the translator creates \code{customer} for us.
+    \item With a process set, add the id: \code{ENABLED worker(1)}.
+  \end{itemize}
+  For many workers, ``whoever cannot move is done'' looks like this:
+\begin{lstlisting}[style=small]
+NobodyStuck == \A w \in 1..N : ~ENABLED worker(w) => pc[w] = "Done"
+\end{lstlisting}
+\end{frame}
+
 \begin{frame}{The dining philosophers}
   \begin{columns}[c]
     \column{0.5\textwidth}
@@ -1480,6 +1523,7 @@ Correct == AllDone
       \item Check-then-act in two steps is a bug (lost update, naive lock). Fix it by checking and acting in one atomic step.
       \item Deadlock = nobody can move but not all are done. TLC checks it by default.
             Fix by ordering resources (or by backing off with \texttt{goto}).
+      \item \texttt{ENABLED p} = process \texttt{p} can move. It finds a stuck process which others hide.
       \item \texttt{procedure} / \texttt{call} / \texttt{return}: label after each \texttt{call}; needs \texttt{Sequences}.
     \end{itemize}
   \end{recap}

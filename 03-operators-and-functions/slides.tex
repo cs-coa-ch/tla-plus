@@ -1066,6 +1066,47 @@ stock' =
   \end{columns}
 \end{frame}
 
+\begin{frame}[fragile]{\texttt{EXCEPT} for a value inside another value}
+  Values can be nested. This shop is a structure, and its \code{stock} is a function:
+\begin{lstlisting}[style=small]
+Shop == [name  |-> "Corner Shop",
+         stock |-> [apple |-> 2, bread |-> 1]]
+\end{lstlisting}
+  How do we change only the apples? We write the \alert{path} to them after the \code{!}:
+\begin{lstlisting}[style=small]
+[Shop EXCEPT !.stock["apple"] = 5]
+\end{lstlisting}
+  \begin{itemize}
+    \item Read it from left to right: in the shop, go to \code{stock}, then to \code{"apple"}.
+    \item Everything else stays the same: the name and the bread.
+    \item In PlusCal: \code{shop.stock["apple"] := 5;}
+  \end{itemize}
+  \begin{analogy}[Python]
+    \texttt{shop["stock"]["apple"] = 5} --- but on a copy, the old shop is untouched.
+  \end{analogy}
+  \hfill\specfile{Except2\_Nested.tla}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{:>} and \texttt{@@}: build a function piece by piece}
+  \code{EXCEPT} changes a key which is already there. It cannot \alert{add} one. For that,
+  the module \code{TLC} has two operators:
+\begin{lstlisting}[style=small]
+"alice" :> 31                     \* a function with ONE key: [alice |-> 31]
+"alice" :> 31 @@ "bob" :> 27      \* put together: [alice |-> 31, bob |-> 27]
+Ages @@ "carol" :> 45             \* a copy of Ages with one more key
+\end{lstlisting}
+  \begin{itemize}
+    \item Read \code{:>} as ``maps to'' and \code{@@} as ``together with''.
+    \item Same key on both sides? The \alert{left} one wins.
+    \item To collect results, start with the empty function \code{<<>>} and add key after key.
+    \item TLC also \emph{prints} some functions this way, so you will meet it in traces.
+  \end{itemize}
+  \begin{analogy}[Python]
+    \texttt{\{"alice": 31\} | \{"bob": 27\}} \quad (but in Python, the \emph{right} one wins)
+  \end{analogy}
+  \hfill\specfile{Functions2\_Build.tla}
+\end{frame}
+
 \begin{frame}[fragile]{A wrong stock check: can the stock go below zero?}
   The shop must never sell what it does not have. This is our \alert{invariant}: it must hold in every state.
 \begin{lstlisting}[style=small]
@@ -1119,6 +1160,28 @@ Doubled(s) == [i \in DOMAIN s |-> 2 * s[i]]           \* <<1,2,3>> -> <<2,4,6>>
     \code{[1..3 -> S]} is the set of \alert{all sequences of length 3} with values in \code{S}.
     All sequences of length 1 to 3: \code!UNION {[1..n -> S] : n \in 1..3}!
   \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Parts of a sequence: \texttt{SubSeq}, \texttt{SelectSeq}, \texttt{LAMBDA}}
+\begin{lstlisting}[style=small]
+Temps == <<18, 25, 31, 12, 28>>
+
+SubSeq(Temps, 2, 4)                     \* from 2 to 4: <<25, 31, 12>>
+
+IsWarm(t) == t > 20
+SelectSeq(Temps, IsWarm)                \* keep the warm ones: <<25, 31, 28>>
+SelectSeq(Temps, (@\alert{LAMBDA t : t > 20}@))    \* the same, without a name
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{SelectSeq} is a filter which keeps the order. It needs a \alert{test} for one item.
+    \item \code{LAMBDA t : t > 20} is a test \emph{without a name}, handy if you need it only once.
+      In Python: \texttt{lambda t: t > 20}.
+  \end{itemize}
+  Practical: remove item number \code{n}. Glue what comes before it to what comes after it:
+\begin{lstlisting}[style=small]
+RemoveAt(s, n) == SubSeq(s, 1, n - 1) \o SubSeq(s, n + 1, Len(s))
+\end{lstlisting}
+  \hfill\specfile{Sequences2\_Select.tla}
 \end{frame}
 
 \begin{frame}[fragile]{Practical: check ``max of a sequence'' for all small inputs}
@@ -1346,7 +1409,7 @@ State 1: <Initial predicate>
 
 % ---------------------------------------------------------------------
 \begin{frame}{Cheat sheet: TLA+ $\leftrightarrow$ Python}
-  \small
+  \footnotesize
   \begin{tabular}{lll}
     \toprule
     TLA+ & Python & Meaning \\
@@ -1363,6 +1426,8 @@ State 1: <Initial predicate>
     \texttt{f[x]}, \texttt{DOMAIN f} & \texttt{f[x]}, \texttt{f.keys()} & lookup, keys \\
     \texttt{[S -> T]} & \texttt{itertools.product} & all dicts \\
     \texttt{[f EXCEPT ![k] = v]} & \texttt{\{**f, k: v\}} & changed copy \\
+    \texttt{k :> v @@ f} & \texttt{f | \{k: v\}} & copy with one more key \\
+    \texttt{LAMBDA x : e} & \texttt{lambda x: e} & operator without a name \\
     \bottomrule
   \end{tabular}
 \end{frame}

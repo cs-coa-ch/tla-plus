@@ -164,7 +164,7 @@ CONSTANTS
   MaxAmount = 1
 \end{lstlisting}
   \small Values in the \texttt{.cfg} are simple: numbers, strings, \code{TRUE}/\code{FALSE},
-  sets of those like \code|{1, 2}|, and \emph{model values} (soon).
+  sets of those like \code|{1, 2}|, and \emph{model values} (soon). For anything else, we need \code{<-} (later today).
 \end{frame}
 
 \begin{frame}[fragile]{The \texttt{.cfg} file in detail}
@@ -821,6 +821,59 @@ INVARIANT MoneyConserved
   \end{itemize}
 \end{frame}
 
+\begin{frame}[fragile]{A value which the \texttt{.cfg} cannot write}
+  In our bank, everybody starts with the same money. Now every user gets their \alert{own}
+  starting balance. So \code{Start} is a function from users to numbers:
+  \specfile{Bank7\_Start.tla}
+\begin{lstlisting}[style=small]
+CONSTANTS
+  Users,          \* the account holders
+  Start           \* [Users -> Nat], the starting balance of each user
+...
+variables
+  money = Start;
+\end{lstlisting}
+  We would like to write this in the \texttt{.cfg}:
+\begin{lstlisting}[style=cfg]
+  Start = [alice |-> 5, bob |-> 0]
+\end{lstlisting}
+  \no\ But the \texttt{.cfg} only understands simple values: numbers, strings, model values and sets
+  of them. A function is too much for it.
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{<-}: take the value from a definition}
+  \small
+  The way out: write the value in TLA+, in a small extra module, and let the \texttt{.cfg} point to it.
+  \begin{columns}[T]
+    \column{0.52\textwidth}
+    \specfile{MC\_Bank7\_RichAndPoor.tla}
+\begin{lstlisting}[style=tiny]
+---- MODULE MC_Bank7_RichAndPoor ----
+EXTENDS Bank7_Start
+
+(@\hlnew@)MCUsers == {"alice", "bob"}
+(@\hlnew@)MCStart == [alice |-> 5, bob |-> 0]
+====
+\end{lstlisting}
+    \column{0.44\textwidth}
+    \specfile{MC\_Bank7\_RichAndPoor.cfg}
+\begin{lstlisting}[style=tiny]
+SPECIFICATION Spec
+CONSTANTS
+(@\hlnew@)  Users <- MCUsers
+(@\hlnew@)  Start <- MCStart
+INVARIANT NoOverdraft
+\end{lstlisting}
+  \end{columns}
+  \begin{itemize}
+    \item \code{Users <- MCUsers} means: for the constant \code{Users}, use the \alert{definition} \code{MCUsers}.
+    \item \code{=} is for a value written in the \texttt{.cfg}, \code{<-} for the name of a definition.
+    \item Run TLC on the \code{MC_} module (\code{MC} = ``model checking'', only a habit).
+    \item \alert{One spec, many scenarios:} the bank stays as it is. Every scenario gets its own small
+          \code{MC_} module and \texttt{.cfg}.
+  \end{itemize}
+\end{frame}
+
 \begin{frame}[fragile]{Pitfalls with \texttt{EXTENDS}}
   \begin{pitfall}[Name clashes]
     If our spec and \texttt{Money.tla} both define \texttt{Total},
@@ -957,7 +1010,7 @@ SeatsOK == Small!Fits(inSmall) /\ Big!Fits(inBig)      \* at most 2 and at most 
 \end{frame}
 
 % ---------------------------------------------------------------------
-\begin{frame}{Recap}
+\begin{frame}[shrink=8]{Recap}
   \begin{recap}
     \begin{itemize}
       \item \textbf{\texttt{CONSTANT}} in the spec, value in the \texttt{.cfg}: spec = rules, model = one size.
@@ -966,6 +1019,7 @@ SeatsOK == Small!Fits(inSmall) /\ Big!Fits(inBig)      \* at most 2 and at most 
       \item \textbf{\texttt{SYMMETRY}} with \texttt{Permutations} lets TLC skip renamed copies of states.
       \item State spaces grow exponentially: start with 2 of everything, grow one constant at a time.
       \item A model that is too small (1 customer) passes --- and proves nothing about 2.
+      \item \textbf{\texttt{<-}} in the \texttt{.cfg} takes the value of a constant from a definition, e.g.\ in an \texttt{MC\_} module.
       \item \textbf{\texttt{EXTENDS}} copies definitions; \textbf{\texttt{M == INSTANCE Foo WITH \dots}} gives a prefixed, parameterised copy.
     \end{itemize}
   \end{recap}

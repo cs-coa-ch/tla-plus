@@ -9,7 +9,7 @@ The slides are for programmers who are new to formal methods. The first
 lectures cover the languages, the middle ones concurrency and temporal logic,
 and the last ones apply it all to algorithms, data structures, state machines,
 business rules and MapReduce. The appendices cover the math, a helper module,
-and how PlusCal is translated to TLA+.
+how PlusCal is translated to TLA+, and linearizability.
 
 The chapter structure follows *Practical TLA+* (Hillel Wayne, Apress 2018), but
 every chapter is rebuilt with a much slower pace: **one new idea at a time,
@@ -32,6 +32,9 @@ many small everyday examples, and every example as a runnable spec.**
 - [Appendix A: Just Enough Math](https://cs-coa-ch.github.io/tla-plus/tla-plus-appendix-a-math.pdf)
 - [Appendix B: Writing Your Own Helper Module](https://cs-coa-ch.github.io/tla-plus/tla-plus-appendix-b-helper-module.pdf)
 - [Appendix C: From PlusCal to TLA+](https://cs-coa-ch.github.io/tla-plus/tla-plus-appendix-c-pluscal-to-tla.pdf)
+- [Appendix D: Linearizability](https://cs-coa-ch.github.io/tla-plus/tla-plus-appendix-d-linearizability.pdf)
+
+To review the spec of a concurrent server, lectures 0 to 5 and Appendix D are enough.
 
 The PDFs are rebuilt and published on every push to `main`
 (see `.github/workflows/publish.yml`).
@@ -80,9 +83,9 @@ concepts are introduced in the listed order.
 | `00-introduction` | (new) | state, behaviour, invariant, model checking, PlusCal vs TLA+, tool setup, first spec, `assert`, reading an error trace | shared bank account story, traffic light, light switch |
 | `01-an-example` | 1 An Example | grows one spec in ~7 small steps: single-process algorithm, `if`, an invariant in a `.cfg`, nondeterministic input `amount \in 1..N`, *many initial states*, multiple labels = multiple steps, `process` (taster only), race condition, fix, "eventually" (taster only) | wire transfer between Alice and Bob |
 | `02-pluscal` | 2 PlusCal | module layout; values: integers, strings, booleans; sets, `..`; sequences/tuples `<<>>`, `Append`, `Head`, `Tail`, `Len`, 1-based indexing; structures `[a \|-> 1]`, `r.a`; `:=`, `skip`, `if/elsif/else`, `while`, `assert`; labels and the basic label rules; nondeterminism: `x \in S` in `variables`, `either/or`, `with`; `macro` | counter, coin & dice, max of a sequence, shopping cart, coffee machine, queue at a counter |
-| `03-operators-and-functions` | 3 Operators and Functions | operators `Op(x) == ...`, `define` block; `IF/THEN/ELSE`, `CASE`, `LET/IN`; logic `/\ \/ ~ => <=>`; quantifiers `\A \E`; set operations `\union \intersect \ \subseteq SUBSET UNION`, `Cardinality`, map `{f(x) : x \in S}`, filter `{x \in S : P(x)}`; `CHOOSE`; functions `[x \in S \|-> e]`, `DOMAIN`, `f[x]`, function sets `[S -> T]`, `EXCEPT`, sequences are functions; `RECURSIVE` | is-sorted, primes, unique e-mails, meeting-room overlap, grades, knapsack |
-| `04-constants-models-and-imports` | 4 Constants, Models, and Imports | `CONSTANT(S)`, `ASSUME`, `.cfg` in detail (`CONSTANTS`, `INVARIANT`, `PROPERTY`), model values, sets of model values, `SYMMETRY`/`Permutations`, state-space size and choosing small models, `EXTENDS` vs `INSTANCE`, writing your own module | knapsack parameterised, bank with N accounts, cinema seat booking |
-| `05-concurrency` | 5 Concurrency | `process`, process sets `process p \in S`, `self`, process-local `variables`, labels = atomicity (in depth), interleavings, `await`/`when`, deadlock and `-deadlock`, `goto`, `procedure` / `call` / `return`, `with` inside processes | lost-update counter, naive lock (flag), atomic lock, producer/consumer bounded buffer, dining philosophers (deadlock) |
+| `03-operators-and-functions` | 3 Operators and Functions | operators `Op(x) == ...`, `define` block; `IF/THEN/ELSE`, `CASE`, `LET/IN`; logic `/\ \/ ~ => <=>`; quantifiers `\A \E`; set operations `\union \intersect \ \subseteq SUBSET UNION`, `Cardinality`, map `{f(x) : x \in S}`, filter `{x \in S : P(x)}`; `CHOOSE`; functions `[x \in S \|-> e]`, `DOMAIN`, `f[x]`, function sets `[S -> T]`, `EXCEPT`, sequences are functions; `RECURSIVE`; nested `EXCEPT`, `:>` and `@@`; `SubSeq`, `SelectSeq`, `LAMBDA` | is-sorted, primes, unique e-mails, meeting-room overlap, grades, knapsack |
+| `04-constants-models-and-imports` | 4 Constants, Models, and Imports | `CONSTANT(S)`, `ASSUME`, `.cfg` in detail (`CONSTANTS`, `INVARIANT`, `PROPERTY`), model values, sets of model values, `SYMMETRY`/`Permutations`, state-space size and choosing small models, `EXTENDS` vs `INSTANCE`, writing your own module, `<-` in the `.cfg` and `MC_` modules | knapsack parameterised, bank with N accounts, cinema seat booking |
+| `05-concurrency` | 5 Concurrency | `process`, process sets `process p \in S`, `self`, process-local `variables`, labels = atomicity (in depth), interleavings, `await`/`when`, deadlock and `-deadlock`, `ENABLED`, `goto`, `procedure` / `call` / `return`, `with` inside processes | lost-update counter, naive lock (flag), atomic lock, producer/consumer bounded buffer, dining philosophers (deadlock) |
 | `06-temporal-logic` | 6 Temporal Logic | safety vs liveness, termination, stuttering, `[]`, `<>`, `~>`, `[]<>`, `<>[]`, `PROPERTY` in `.cfg`, weak fairness (`fair process`, `fair algorithm`), strong fairness (`fair+`, `:+` labels), why liveness needs fairness | traffic light eventually green, every request eventually answered, philosophers starving, bank "eventually consistent" |
 | `07-algorithms` | 7 Algorithms | spec = "what" vs algorithm = "how"; pre/postconditions as operators; checking an algorithm against its spec for *all* inputs up to a bound; termination as liveness; integer overflow modelling | max, contains-duplicates, left-pad, binary search (with overflow bug), insertion sort, Euclid's gcd |
 | `08-data-structures` | 8 Data Structures | specifying a structure as a set of all valid values; validity predicates; generating all instances; putting a structure into a reusable module | stack, queue, bounded queue, linked lists & cycle detection, binary search tree property |
@@ -92,3 +95,4 @@ concepts are introduced in the listed order.
 | `appendix-a-math` | Appendix A | propositional logic, truth tables, sets, predicate logic, functions — as reference for lecture 3 | |
 | `appendix-b-helper-module` | Appendix B (PT module) | building your own utility module (`Max`, `Min`, `SumSeq`, `Range`, `Count`, ...) instead of using the book's `PT` | |
 | `appendix-c-pluscal-to-tla` | Appendix C | how PlusCal is translated: `VARIABLES`, `Init`, actions, primed variables, `UNCHANGED`, `pc`, `Next`, `Spec`, `vars`, fairness; writing raw TLA+ | |
+| `appendix-d-linearizability` | (new) | what "correct answers" means for concurrent requests; linearizability as an invariant: sequential specification, all orders which respect time; reading its error traces; testing the invariant itself. Needs only lectures 0 to 5 | server which counts likes: race, atomic fix, stale cache |

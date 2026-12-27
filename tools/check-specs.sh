@@ -44,9 +44,12 @@ for d in "${dirs[@]}"; do
     cp "$cfg" "$tmp/$name.cfg"
     (
       cd "$tmp"
-      if grep -q -- '--algorithm\|--fair algorithm' "$name.tla"; then
-        java -cp "$JAR" pcal.trans -nocfg "$name.tla" > pcal.log 2>&1 || exit 99
-      fi
+      # translate the spec itself and the modules it EXTENDS (MC_*.tla)
+      for m in "$name" $(sed -n 's/^EXTENDS//p' "$name.tla" | tr ',' ' '); do
+        if [[ -f "$m.tla" ]] && grep -q -- '--algorithm\|--fair algorithm' "$m.tla"; then
+          java -cp "$JAR" pcal.trans -nocfg "$m.tla" >> pcal.log 2>&1 || exit 99
+        fi
+      done
       java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -workers auto -config "$name.cfg" "$name" > tlc.log 2>&1
     )
     got=$?

@@ -1,0 +1,597 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../common/preamble.tex}
+
+\title{Appendix D: Linearizability}
+\subtitle{TLA+ and PlusCal --- a slow, practical introduction}
+\date{}
+\author{}
+
+% One request on a time line: \request{from}{to}{y}{color}{text}
+\newcommand{\request}[5]{%
+  \draw[#4, line width=5pt, line cap=round] (#1,#3) -- (#2,#3);
+  \node[font=\scriptsize, text=#4, above=1.5mm] at ({(#1+#2)/2},#3) {#5};}
+\tikzset{who/.style={anchor=east, font=\small\bfseries},
+  op/.style={draw=#1, fill=#1!10, rounded corners=3pt, align=center, text width=3.4cm,
+    minimum height=17mm, font=\small}}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{frame}{Where we are}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{You already know}
+    \begin{itemize}
+      \item processes, labels, \texttt{await} (lecture 5)
+      \item structures, functions, \texttt{:>} and \texttt{@@} (lecture 3)
+      \item \texttt{RECURSIVE} operators (lecture 3)
+      \item \texttt{<-} in the \texttt{.cfg} (lecture 4)
+    \end{itemize}
+    \small You do \emph{not} need lectures 6 to 11.
+    \column{0.48\textwidth}
+    \textbf{The question of today}
+
+    \vspace{0.3em}
+    Many clients talk to a server \alert{at the same time}. What does it mean that the server
+    answers \emph{correctly}?
+    \begin{keyidea}
+      ``The counter is 2 at the end'' is not enough. The \alert{answers} must make sense, too.
+    \end{keyidea}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Today's goals}
+  By the end of this appendix you can
+  \begin{enumerate}
+    \item explain what \textbf{linearizable} means, with a drawing
+    \item decide by hand if the answers of a server are linearizable
+    \item write linearizability as an \textbf{invariant} in TLA+
+    \item read an error trace of TLC for it
+    \item test the invariant itself: would it notice a bug?
+  \end{enumerate}
+\end{frame}
+
+% =====================================================================
+\section{The idea}
+% =====================================================================
+
+\begin{frame}{A server that counts likes}
+  A photo is online. The server knows how many likes it has. There are two requests:
+  \begin{center}
+  \begin{tabular}{lll}
+    \toprule
+    Request & What the server does & What it answers \\
+    \midrule
+    \texttt{like} & adds one to the counter & the new number \\
+    \texttt{get}  & nothing & the current number \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  If only \emph{one} request runs at a time, everything is clear. The photo starts with 0 likes:
+  \begin{center}
+  \begin{tikzpicture}
+    \draw[trans] (0,0) -- (11,0) node[right, font=\scriptsize] {time};
+    \request{0.5}{2.5}{0.5}{tlaBlue}{Alice: like \faArrowRight\ 1}
+    \request{4}{6}{0.5}{tlaOrange}{Bob: like \faArrowRight\ 2}
+    \request{7.5}{9.5}{0.5}{tlaKeyword}{Carol: get \faArrowRight\ 2}
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+\begin{frame}{And at the same time?}
+  Now Alice and Bob click ``like'' at the same time. Which answers are correct?
+  \begin{center}
+  \begin{tikzpicture}
+    \draw[trans] (0,0) -- (6,0) node[right, font=\scriptsize] {time};
+    \node[who, text=tlaBlue] at (-0.1,1.6) {Alice};
+    \node[who, text=tlaOrange] at (-0.1,0.6) {Bob};
+    \request{0.8}{4.2}{1.6}{tlaBlue}{like \faArrowRight\ ?}
+    \request{1.8}{5.2}{0.6}{tlaOrange}{like \faArrowRight\ ?}
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item[\yes] Alice gets 1, Bob gets 2. It looks as if Alice was first.
+    \item[\yes] Alice gets 2, Bob gets 1. It looks as if Bob was first. Also fine!
+    \item[\no]  Both get 1. Nobody could have been first. \alert{A like got lost.}
+  \end{itemize}
+  \begin{keyidea}
+    We accept the answers if there is \alert{some order}, one request after the other, which explains them.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{How to check an order}
+  Alice got 1, Bob got 1, and the counter is 1 at the end. We try \alert{every} order:
+  \vspace{0.5em}
+  \begin{center}
+  \small
+  \begin{tabular}{llll}
+    \toprule
+    Order & One after the other, we would get & What really happened & Explained? \\
+    \midrule
+    Alice, Bob & Alice 1, Bob \alert{2}, counter 2 & Alice 1, Bob \alert{1}, counter 1 & \no \\
+    Bob, Alice & Bob 1, Alice \alert{2}, counter 2 & Bob 1, Alice \alert{1}, counter 1 & \no \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \vspace{0.5em}
+  No order explains it. So something is wrong with this server.
+  \begin{analogy}[A detective]
+    You hear what each witness saw. If you find one story in which everybody tells the truth,
+    you accept it. If there is no such story, something is wrong.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}{Not every order is allowed}
+  Alice likes the photo and gets her answer. \alert{Then} she calls Bob, and Bob looks at the photo:
+  \begin{center}
+  \begin{tikzpicture}
+    \draw[trans] (0,0) -- (8,0) node[right, font=\scriptsize] {time};
+    \node[who, text=tlaBlue] at (-0.1,1.6) {Alice};
+    \node[who, text=tlaOrange] at (-0.1,0.6) {Bob};
+    \request{0.6}{2.8}{1.6}{tlaBlue}{like \faArrowRight\ 1}
+    \request{4.8}{7}{0.6}{tlaOrange}{get \faArrowRight\ 0}
+    \draw[trans, tlaRed, dashed] (3.0,1.5) to[bend left=20]
+      node[above right, font=\scriptsize, text=tlaRed] {``I liked it!''} (4.6,0.75);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item The order ``Bob, Alice'' would explain the answers: first 0, then 1.
+    \item But it is \alert{cheating}: Alice already had her answer \emph{before} Bob even asked.
+    \item Only ``Alice, Bob'' is allowed, and there Bob must get 1. \no
+  \end{itemize}
+  \begin{keyidea}
+    If one request was answered before another one was sent, the order must respect that.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{The definition}
+  \begin{keyidea}[Linearizable (Herlihy and Wing, 1990)]
+    A run is \alert{linearizable} if there is an order of all requests such that
+    \begin{enumerate}
+      \item running them \textbf{one after the other} in this order gives the \textbf{same answers}
+            and the same final state, and
+      \item the order respects time: \textbf{answered before sent} stays before.
+    \end{enumerate}
+    A server is linearizable if \emph{all} its runs are.
+  \end{keyidea}
+  \begin{itemize}
+    \item For the clients, it looks as if the server handled the requests one by one.
+    \item The server may still work on many requests at once, as long as nobody can tell.
+    \item Requests which overlap in time may go in \emph{either} order.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{Your turn: linearizable or not?}
+  The photo has 0 likes at the beginning of each run.
+  \begin{columns}[T]
+    \column{0.31\textwidth}
+    \centering\textbf{Run 1}\\[0.4em]
+    \begin{tikzpicture}[scale=0.8]
+      \request{0}{3}{1.8}{tlaBlue}{Alice: like \faArrowRight\ 1}
+      \request{1}{4}{0.7}{tlaOrange}{Bob: get \faArrowRight\ 0}
+    \end{tikzpicture}
+    \column{0.31\textwidth}
+    \centering\textbf{Run 2}\\[0.4em]
+    \begin{tikzpicture}[scale=0.8]
+      \request{0}{1.7}{1.8}{tlaBlue}{Alice: like \faArrowRight\ 2}
+      \request{2.4}{4.4}{0.7}{tlaOrange}{Bob: like \faArrowRight\ 1}
+    \end{tikzpicture}
+    \column{0.31\textwidth}
+    \centering\textbf{Run 3}\\[0.4em]
+    \begin{tikzpicture}[scale=0.8]
+      \request{0}{3}{1.8}{tlaBlue}{Alice: like \faArrowRight\ 2}
+      \request{1}{4}{0.7}{tlaOrange}{Bob: like \faArrowRight\ 1}
+    \end{tikzpicture}
+  \end{columns}
+  \vspace{0.8em}
+  \begin{itemize}
+    \item[\yes] \textbf{Run 1:} they overlap, so ``Bob, Alice'' is allowed. It explains 0 and 1.
+    \item[\no]  \textbf{Run 2:} Alice was answered before Bob asked. Only ``Alice, Bob'' is allowed,
+                and there Alice gets 1.
+    \item[\yes] \textbf{Run 3:} the same answers as in run 2, but now they overlap. ``Bob, Alice'' explains them.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{The server in PlusCal}
+% =====================================================================
+
+\begin{frame}[fragile]{The scenario: who asks what}
+  \specfile{Likes1\_Race.tla}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=tiny]
+CONSTANTS
+  Clients,   \* who sends a request
+  Request    \* [Clients -> {"like", "get"}]
+
+\* The scenario, see the .cfg
+MCRequest == "alice" :> "like" @@ "bob" :> "like"
+MCClients == DOMAIN MCRequest
+\end{lstlisting}
+    \column{0.41\textwidth}
+\begin{lstlisting}[style=tiny]
+SPECIFICATION Spec
+CONSTANTS
+  Clients <- MCClients
+  Request <- MCRequest
+INVARIANT Linearizable
+\end{lstlisting}
+  \end{columns}
+  \vspace{0.5em}
+  \begin{itemize}
+    \item Every client sends exactly \alert{one} request. That keeps the example small.
+    \item \code{Request} is a function: Alice maps to \code{"like"}, Bob maps to \code{"like"}.
+    \item \code{MCClients} is its domain: \code|{"alice", "bob"}|. So we write the names only once.
+    \item For another scenario, we only change \code{MCRequest}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{A server with a bug you know}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=tiny]
+variables
+  likes = 0,       \* the counter on the server
+  done = <<>>;     \* client -> [answer, before]
+process client \in Clients
+variables seen = 0, before = {};
+begin
+  Read:            \* the request arrives
+    before := DOMAIN done;
+    seen := likes;
+  Write:           \* the answer leaves
+    if Request[self] = "like" then
+      seen := seen + 1;
+      likes := seen;
+    end if;
+    done := done @@ (self :>
+      [answer |-> seen, before |-> before]);
+end process;
+\end{lstlisting}
+    \column{0.42\textwidth}
+    \small
+    \begin{itemize}
+      \item Reading and writing are \alert{two steps}, as in lecture 5.
+      \item \code{done} is our \alert{notebook}. It is not a part of the server. We only write down
+            what the clients saw.
+      \item At first it is empty (\code{<<>>}). Every answer adds one entry with \code{@@}.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{What we write down, and why}
+  After Alice and Bob got their answers, \code{done} may look like this:
+\begin{lstlisting}[style=small]
+[alice |-> [answer |-> 1, before |-> {}],
+ bob   |-> [answer |-> 2, before |-> {"alice"}]]
+\end{lstlisting}
+  \begin{description}
+    \item[\texttt{answer}] The number which the client got. We need it for ``same answers''.
+    \item[\texttt{before}] Who \alert{already had} an answer when this request arrived? We need it for
+          ``respects time''. Here, Alice was finished before Bob asked.
+  \end{description}
+  \vspace{0.5em}
+  How we get \code{before}: \code{DOMAIN done} is the set of all clients in the notebook. We look at it in the
+  \alert{first} step of the request, and store it in the \emph{last} one.
+\end{frame}
+
+% =====================================================================
+\section{Linearizability in TLA+}
+% =====================================================================
+
+\begin{frame}{The plan: three small operators}
+  \begin{center}
+  \begin{tikzpicture}
+    \node[op=tlaBlue]   (a) at (0,0)   {\texttt{RunOne}\\one request, alone};
+    \node[op=tlaOrange] (b) at (4.5,0) {\texttt{Explains}\\one order: do all answers fit?};
+    \node[op=tlaKeyword](c) at (9,0)   {\texttt{Orders}\\all orders which respect time};
+    \node[op=tlaGreen, text width=6.5cm] (d) at (6.75,-2.6) {\texttt{Linearizable}\\there is an order which explains the run};
+    \draw[trans] (a) -- (b);
+    \draw[trans] (b) -- (d);
+    \draw[trans] (c) -- (d);
+  \end{tikzpicture}
+  \end{center}
+  This is exactly the definition, piece by piece. We now write them one after the other.
+\end{frame}
+
+\begin{frame}[fragile]{Step 1: what one request does alone}
+\begin{lstlisting}[style=small]
+RunOne(n, request) ==
+  IF request = "like" THEN [likes |-> n + 1, answer |-> n + 1]
+                      ELSE [likes |-> n,     answer |-> n]
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{n} is the counter before the request.
+    \item The result has two parts: the counter \alert{after} it, and the \alert{answer}.
+    \item Example: \code{RunOne(4, "like") = [likes |-> 5, answer |-> 5]}
+  \end{itemize}
+  \begin{keyidea}[This is what ``correct'' means]
+    \texttt{RunOne} comes from the \emph{manual} of the server, not from its code. No labels, no
+    processes, no other clients. If it is wrong, everything after it is worthless.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Step 2: does this order explain the run?}
+\begin{lstlisting}[style=small]
+RECURSIVE Explains(_, _)
+Explains(order, n) ==
+  IF order = <<>> THEN n = likes                 \* same final counter?
+  ELSE LET c == Head(order)                      \* the next client
+           r == RunOne(n, Request[c])            \* what they should get
+       IN  /\ done[c].answer = r.answer          \* same answer?
+           /\ Explains(Tail(order), r.likes)     \* and the rest?
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{order} is a sequence of clients, for example \code{<<"alice", "bob">>}.
+    \item We replay the requests one by one. \code{n} is the counter in our replay.
+    \item At the end, the counter of the replay must be the counter of the real server.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{Explains}, step by step}
+  Alice got 1, Bob got 1, and the real counter is \code{likes = 1}. We try \code{<<"alice", "bob">>}:
+  \vspace{0.3em}
+  \begin{center}
+  \small
+  \begin{tabular}{lllll}
+    \toprule
+    Call & Next & Should get & Did get & \\
+    \midrule
+    \texttt{Explains(<{}<"alice", "bob">{}>, 0)} & Alice & 1 & 1 & \yes\ go on with \texttt{n = 1} \\
+    \texttt{Explains(<{}<"bob">{}>, 1)}          & Bob   & \alert{2} & \alert{1} & \no\ \texttt{FALSE} \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \vspace{0.3em}
+  If Bob had got 2 and \code{likes} were 2, we would go on:
+  \begin{center}
+  \small
+  \begin{tabular}{lllll}
+    \toprule
+    Call & Next & Should get & Did get & \\
+    \midrule
+    \texttt{Explains(<{}<"bob">{}>, 1)} & Bob & 2 & 2 & \yes\ go on with \texttt{n = 2} \\
+    \texttt{Explains(<{}<>{}>, 2)}      & nobody left & & & \yes\ \texttt{2 = likes}: \texttt{TRUE} \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+\end{frame}
+
+\begin{frame}[fragile]{Step 3: all orders which respect time}
+\begin{lstlisting}[style=small]
+Orders ==
+  {o \in [1..Cardinality(Clients) -> Clients] :                 \* (1)
+     /\ \A i, j \in DOMAIN o : i # j => o[i] # o[j]             \* (2)
+     /\ \A i, j \in DOMAIN o : i < j => o[j] \notin done[o[i]].before}  \* (3)
+\end{lstlisting}
+  \begin{enumerate}
+    \item Take all sequences of clients of the right length: \code{<<"alice", "bob">>}, but also
+          \code{<<"alice", "alice">>}.
+    \item Keep those where nobody appears \alert{twice}.
+    \item Keep those which respect \alert{time}: if \code{o[i]} comes earlier in the order,
+          then \code{o[j]} must not have been finished before \code{o[i]} asked.
+  \end{enumerate}
+  Example: Alice was finished before Bob asked, so \code|done["bob"].before = {"alice"}|.
+  Then \code{<<"bob", "alice">>} is thrown out, and only \code{<<"alice", "bob">>} is left.
+\end{frame}
+
+\begin{frame}[fragile]{Step 4: put it together}
+\begin{lstlisting}[style=small]
+AllDone == DOMAIN done = Clients
+
+Linearizable == AllDone => \E o \in Orders : Explains(o, 0)
+\end{lstlisting}
+  Read it aloud: ``When everybody has an answer, there is an order, among those which respect time,
+  that explains the run, starting with 0 likes.''
+  \vspace{0.5em}
+  \begin{itemize}
+    \item It is a normal \alert{invariant}. TLC checks it in every state.
+    \item While somebody is still waiting, \code{AllDone} is false, so \code{Linearizable} is true.
+          We only judge \emph{finished} runs.
+    \item TLC tries all runs. For each finished one, it tries all orders.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{What TLC finds}
+% =====================================================================
+
+\begin{frame}[fragile]{TLC: the two likes}
+\begin{lstlisting}[style=tlc,basicstyle=\ttfamily\scriptsize\color{white}]
+Error: Invariant Linearizable is violated.                             (abridged)
+State 1: <Initial predicate>  likes = 0  seen = [alice |-> 0, bob |-> 0]
+State 2: <Read("alice")>      likes = 0  seen = [alice |-> 0, bob |-> 0]
+State 3: <Read("bob")>        likes = 0  seen = [alice |-> 0, bob |-> 0]
+State 4: <Write("alice")>     likes = 1  seen = [alice |-> 1, bob |-> 0]
+State 5: <Write("bob")>       likes = 1  seen = [alice |-> 1, bob |-> 1]
+  done = [alice |-> [before |-> {}, answer |-> 1],
+          bob   |-> [before |-> {}, answer |-> 1]]
+\end{lstlisting}
+  How to read such a trace:
+  \begin{enumerate}
+    \item Look at the \alert{last} state: which answers are in \code{done}? Here 1 and 1.
+    \item Try the orders by hand. Both \code{before} are empty, so both orders are allowed, and both fail.
+    \item Go \alert{back} to find the reason: both read 0 (states 2 and 3) before anybody wrote.
+  \end{enumerate}
+\end{frame}
+
+\begin{frame}[fragile]{The fix: one atomic step}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \specfile{Likes2\_Atomic.tla}
+\begin{lstlisting}[style=tiny]
+process client \in Clients
+begin
+  Handle:       \* arrive, read, write, answer
+    if Request[self] = "like" then
+      likes := likes + 1;
+    end if;
+    done := done @@ (self :>
+      [answer |-> likes,
+       before |-> DOMAIN done]);
+end process;
+\end{lstlisting}
+    \column{0.42\textwidth}
+\begin{lstlisting}[style=tiny]
+MCRequest == "alice" :> "like"
+          @@ "bob"   :> "like"
+          @@ "carol" :> "get"
+\end{lstlisting}
+    \yes\ TLC finds no error, even with a third client.
+  \end{columns}
+  \vspace{0.5em}
+  \begin{itemize}
+    \item If every request is \alert{one} atomic step, the server is linearizable. The order of the steps
+          \emph{is} the order we look for.
+    \item Real servers cannot do everything in one step. The question is always:
+          does it \alert{look} like one step to the clients?
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{A second bug: the cache}
+  To be fast, the server answers \code{get} from a \alert{cache}, an old copy of the counter:
+  \specfile{Likes3\_Cache.tla}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+\begin{lstlisting}[style=tiny]
+Handle:
+  if Request[self] = "like" then
+    likes := likes + 1;
+    done := done @@ (self :> [answer |-> likes,
+                      before |-> DOMAIN done]);
+  else
+(@\hlbad@)    done := done @@ (self :> [answer |-> cached,
+(@\hlbad@)                      before |-> DOMAIN done]);
+  end if;
+\end{lstlisting}
+    \column{0.42\textwidth}
+\begin{lstlisting}[style=tiny]
+process refresher = "refresher"
+begin
+  Refresh:   \* some time later
+    cached := likes;
+end process;
+\end{lstlisting}
+    \small Scenario: Alice likes the photo, Bob gets the number.
+  \end{columns}
+  \vspace{0.5em}
+  Every request is one atomic step, and no like is ever lost. Is the server linearizable?
+\end{frame}
+
+\begin{frame}[fragile]{TLC: Bob sees the past}
+\begin{lstlisting}[style=tlc,basicstyle=\ttfamily\scriptsize\color{white}]
+Error: Invariant Linearizable is violated.                             (abridged)
+State 1: <Initial predicate>  likes = 0  cached = 0  done = <<>>
+State 2: <Handle("alice")>    likes = 1  cached = 0
+State 3: <Handle("bob")>      likes = 1  cached = 0
+  done = [alice |-> [answer |-> 1, before |-> {}],
+          bob   |-> [answer |-> 0, before |-> {"alice"}]]
+\end{lstlisting}
+  \begin{itemize}
+    \item Bob asked \alert{after} Alice got her answer: \code|before = {"alice"}|.
+    \item So only ``Alice, Bob'' is allowed. There, Bob must get 1, but he got 0. \no
+    \item An invariant about \code{likes} would never find this. The counter is always right.
+          Only the \alert{answer} is wrong.
+  \end{itemize}
+  \begin{keyidea}[Is that a bug?]
+    It depends! For likes, an old number is fine. For money or a machine, it may not be.
+    TLC tells you \emph{that} it happens. You decide if you accept it.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{Can we trust the invariant?}
+% =====================================================================
+
+\begin{frame}[fragile]{Break it on purpose}
+  TLC says ``no error''. Is the server correct, or is our invariant \alert{too weak}? Test it:
+  \vspace{0.3em}
+  \begin{center}
+  \small
+  \begin{tabular}{p{0.42\textwidth}p{0.2\textwidth}p{0.26\textwidth}}
+    \toprule
+    We change \dots & TLC must \dots & If not \dots \\
+    \midrule
+    the \textbf{server}, so that it gives a wrong answer & find an error & the invariant is too weak \\
+    \texttt{RunOne}, so that it expects a wrong answer & find an error & \texttt{RunOne} is never really compared \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \vspace{0.3em}
+  Example: in \code{Likes2_Atomic}, let \code{RunOne} expect the \emph{old} number for a \code{like}:
+\begin{lstlisting}[style=small]
+(@\hlbad@)IF request = "like" THEN [likes |-> n + 1, answer |-> n]
+\end{lstlisting}
+  \yes\ TLC now reports: \code{Invariant Linearizable is violated}. Good, the invariant does its job.
+\end{frame}
+
+\begin{frame}{When you review such a spec}
+  \begin{enumerate}
+    \item \textbf{\texttt{RunOne}:} does it say what the \emph{manual} says? Compare it with the documentation, not with
+          the code of the server.
+    \item \textbf{Labels:} is every label really one atomic step in the real server?
+    \item \textbf{\texttt{before}:} is it read in the \emph{first} step of the request?
+          Is the answer written down in the \emph{last} one?
+    \item \textbf{\texttt{Explains}:} does it compare \emph{all} answers and the final state?
+    \item \textbf{\texttt{Orders}:} are all orders in it, except those which break time?
+    \item \textbf{Scenarios:} are the interesting requests there? Two clients find a lot.
+  \end{enumerate}
+  \begin{pitfall}[The most dangerous mistake]
+    A label which does too much. The model is then more careful than the real server, and TLC finds
+    no error, although there is one.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}{How big does it get?}
+  TLC tries all orders of all requests, for every finished run:
+  \begin{center}
+  \begin{tabular}{lccccc}
+    \toprule
+    Requests & 2 & 3 & 4 & 5 & 6 \\
+    \midrule
+    Orders (at most) & 2 & 6 & 24 & 120 & 720 \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item Our \texttt{Orders} is even slower. It first builds \emph{all} sequences, also those with
+          repetitions: $6^6 = 46\,656$ for 6 requests.
+    \item So keep the scenarios \alert{small}: two or three clients with one or two requests.
+    \item That is usually enough. Most races need only two requests at a bad moment.
+  \end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Recap}
+  \begin{recap}
+    \begin{itemize}
+      \item \textbf{Linearizable}: some order, one request after the other, explains all answers and the final state.
+      \item The order must respect time: \alert{answered before sent} stays before.
+      \item We keep a notebook \texttt{done} with the \texttt{answer} of each request and who was finished \texttt{before} it.
+      \item \texttt{RunOne} says what is correct. \texttt{Explains} replays one order. \texttt{Orders} are all candidates.
+      \item \texttt{Linearizable} is a normal invariant about finished runs.
+      \item It finds lost updates. It also finds \emph{old answers}, which an invariant about the counter would miss.
+      \item Break the spec on purpose to test the invariant.
+    \end{itemize}
+  \end{recap}
+\end{frame}
+
+\begin{frame}{Exercises}
+  \begin{tryit}[Exercise 1 --- by hand first (easy)]
+    In \texttt{Likes1\_Race.tla}, change Bob's request to \texttt{"get"}. Which answers are possible?
+    Is every run linearizable? Then ask TLC.
+  \end{tryit}
+  \begin{tryit}[Exercise 2 --- forget about time (medium)]
+    In \texttt{Likes3\_Cache.tla}, remove condition (3) from \texttt{Orders}, the one with \texttt{before}. Run TLC.
+    Why does it find no error any more?
+  \end{tryit}
+  \begin{tryit}[Exercise 3 --- a new request (harder)]
+    Add the request \texttt{"unlike"}. It subtracts one and answers the new number, but at 0 it changes nothing and
+    answers 0. Change \texttt{RunOne} \emph{first}, then the server in \texttt{Likes2\_Atomic.tla}.
+  \end{tryit}
+\end{frame}
+
+\end{document}
