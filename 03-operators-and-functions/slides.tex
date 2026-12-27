@@ -1107,6 +1107,32 @@ Ages @@ "carol" :> 45             \* a copy of Ages with one more key
   \hfill\specfile{Functions2\_Build.tla}
 \end{frame}
 
+\begin{frame}[fragile]{\texttt{:>} and \texttt{@@}: examples with results}
+  We start with two people:
+\begin{lstlisting}[style=small]
+Ages == "alice" :> 31 @@ "bob" :> 27
+\end{lstlisting}
+  \begin{center}
+  \footnotesize
+  \renewcommand{\arraystretch}{1.25}
+  \setlength{\tabcolsep}{4pt}
+  \begin{tabular}{lll}
+    \toprule
+    We write & We get & \\
+    \midrule
+    \texttt{Ages} & \texttt{[alice |-> 31, bob |-> 27]} & \\
+    \texttt{Ages @@ "carol" :> 45} & \texttt{[alice |-> 31, bob |-> 27, \alert{carol |-> 45}]} & added \\
+    \texttt{"bob" :> 28 @@ Ages} & \texttt{[alice |-> 31, \alert{bob |-> 28}]} & left wins \\
+    \texttt{Ages @@ "bob" :> 28} & \texttt{[alice |-> 31, bob |-> 27]} & no change! \\
+    \texttt{<{}<>{}> @@ "alice" :> 31} & \texttt{[alice |-> 31]} & from nothing \\
+    \texttt{1 :> "tea" @@ 2 :> "milk"} & \texttt{<{}<"tea", "milk">{}>} & a sequence \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  To \alert{overwrite} a value, put the new one on the \alert{left}.
+  \hfill\specfile{Functions2\_Build.tla}
+\end{frame}
+
 \begin{frame}[fragile]{A wrong stock check: can the stock go below zero?}
   The shop must never sell what it does not have. This is our \alert{invariant}: it must hold in every state.
 \begin{lstlisting}[style=small]

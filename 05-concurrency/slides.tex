@@ -1158,25 +1158,138 @@ end process;
 \end{frame}
 
 \begin{frame}[fragile]{\texttt{ENABLED}: can this process move?}
-  \small
-  \code{ENABLED customer} is \code{TRUE} in a state if the customer can take a step there.
-  We use it in an invariant: when the baker is done, the customer must still be able to move.
+  The customer is at the label \code{Take} and waits: \code{await shelf /= <<>>}. Can they move?
+  \begin{center}
+  \begin{tikzpicture}[
+      card/.style={rounded corners=4pt, thick, minimum width=58mm, minimum height=35mm},
+      say/.style={font=\small, align=center}]
+    % with bread
+    \node[card, draw=tlaGreen, fill=tlaGreen!6] at (0,0) {};
+    \node[text=tlaBlue] at (-1.9,0.55) {\Large\faUser};
+    \node[font=\ttfamily\scriptsize] at (-1.9,-0.05) {Take};
+    \draw[line width=2pt, tlaGray] (0.7,0.2) -- (2.5,0.2);
+    \node[text=tlaOrange] at (1.6,0.55) {\Large\faBreadSlice};
+    \node[font=\ttfamily\scriptsize] at (1.6,-0.05) {shelf = <{}<3>{}>};
+    \draw[trans, tlaGreen] (-1.4,0.55) -- (0.6,0.55);
+    \node[say] at (0,-1.1) {\yes\ They can take the loaf.};
+    \node[font=\ttfamily\small] at (0,-2.2) {ENABLED customer = \textcolor{tlaGreen}{TRUE}};
+    % without bread
+    \begin{scope}[xshift=70mm]
+      \node[card, draw=tlaRed, fill=tlaRed!6] at (0,0) {};
+      \node[text=tlaBlue] at (-1.9,0.55) {\Large\faUser};
+      \node[font=\ttfamily\scriptsize] at (-1.9,-0.05) {Take};
+      \draw[line width=2pt, tlaGray] (0.7,0.2) -- (2.5,0.2);
+      \node[font=\ttfamily\scriptsize] at (1.6,-0.05) {shelf = <{}<>{}>};
+      \draw[trans, tlaRed, dashed] (-1.4,0.55) -- (0.6,0.55);
+      \node[text=tlaRed] at (-0.4,0.55) {\large\faTimes};
+      \node[say] at (0,-1.1) {\no\ They have to wait.};
+      \node[font=\ttfamily\small] at (0,-2.2) {ENABLED customer = \textcolor{tlaRed}{FALSE}};
+    \end{scope}
+  \end{tikzpicture}
+  \end{center}
+  \begin{keyidea}
+    \texttt{ENABLED p} asks: in \alert{this} state, can the process \texttt{p} take a step?
+    It does not take the step. It only looks.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{ENABLED} in an invariant}
+  When the baker is done, the customer must still be able to move:
 \begin{lstlisting}[style=small]
 CustomerNotStuck == pc["baker"] = "Done" => ENABLED customer
 \end{lstlisting}
-\begin{lstlisting}[style=tlc,basicstyle=\ttfamily\scriptsize\color{white}]
-Error: Invariant CustomerNotStuck is violated.
-... shelf = <<>>   pc = [baker |-> "Done", customer |-> "Take", clock |-> "Tick"]
-\end{lstlisting}
+  TLC finds a state where this is wrong. Here are the last three states of its trace:
+  \begin{center}
+  \begin{tikzpicture}[
+      st/.style={rounded corners=4pt, thick, minimum width=37mm, minimum height=24mm},
+      lab/.style={font=\ttfamily\scriptsize, anchor=west},
+      ic/.style={anchor=center, font=\small}]
+    \foreach \x/\n/\c/\shelf/\at/\cust in {
+        0/13/tlaGreen/{<{}<3>{}>}/Take/\yes,
+        4.7/14/tlaGreen/{<{}<>{}>}/Buy/\yes,
+        9.4/15/tlaRed/{<{}<>{}>}/Take/\no} {
+      \node[st, draw=\c, fill=\c!6] (s\n) at (\x,0) {};
+      \node[font=\scriptsize\bfseries, text=\c, above=0.5mm of s\n] {State \n};
+      \node[ic, text=tlaOrange] at (\x-1.45,0.8) {\faBreadSlice};
+      \node[lab] at (\x-1.15,0.8) {shelf = \shelf};
+      \node[ic, text=tlaGray] at (\x-1.45,0.27) {\faHome};
+      \node[lab] at (\x-1.15,0.27) {baker: Done};
+      \node[ic, text=tlaBlue] at (\x-1.45,-0.27) {\faUser};
+      \node[lab] at (\x-1.15,-0.27) {customer: \at\ \cust};
+      \node[ic, text=tlaGray] at (\x-1.45,-0.8) {\faClock};
+      \node[lab] at (\x-1.15,-0.8) {clock: Tick \yes};
+    }
+    \draw[trans] (s13) -- node[above, font=\ttfamily\scriptsize] {Take} (s14);
+    \draw[trans] (s14) -- node[above, font=\ttfamily\scriptsize] {Buy} (s15);
+  \end{tikzpicture}
+  \end{center}
   \begin{itemize}
-    \item Use the \alert{name} of the process, without quotes: \code{customer}, not \code{"customer"}.
-    \item Write it \emph{after} the translation, because the translator creates \code{customer} for us.
-    \item With a process set, add the id: \code{ENABLED worker(1)}.
+    \item \yes\ can move, \no\ cannot move. In state 15, the customer is \alert{stuck}.
+    \item The clock can still move, so it is no deadlock. But our invariant notices it.
   \end{itemize}
-  For many workers, ``whoever cannot move is done'' looks like this:
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{ENABLED} for many processes}
+  Not every process which cannot move is stuck. Maybe it is simply \alert{done}:
+  \begin{center}
+  \begin{tikzpicture}[
+      w/.style={rounded corners=4pt, thick, minimum width=37mm, minimum height=16mm, align=center,
+        font=\small}]
+    \node[w, draw=tlaGreen, fill=tlaGreen!6] at (0,0)
+      {\textcolor{tlaGreen}{\faCog}\ \textbf{Worker 1}\\can move\\\yes\ working};
+    \node[w, draw=tlaGray, fill=tlaGray!8] at (4.5,0)
+      {\textcolor{tlaGray}{\faHome}\ \textbf{Worker 2}\\cannot move, \texttt{"Done"}\\\yes\ went home};
+    \node[w, draw=tlaRed, fill=tlaRed!6] at (9,0)
+      {\textcolor{tlaRed}{\faLock}\ \textbf{Worker 3}\\cannot move, not done\\\no\ stuck!};
+  \end{tikzpicture}
+  \end{center}
+  So we say: whoever cannot move must be done.
 \begin{lstlisting}[style=small]
 NobodyStuck == \A w \in 1..N : ~ENABLED worker(w) => pc[w] = "Done"
 \end{lstlisting}
+  How to write it:
+  \begin{itemize}
+    \item Use the \alert{name} of the process, without quotes: \code{customer}, not \code{"customer"}.
+    \item For a process set, add the id: \code{worker(1)}.
+    \item Write it \emph{below} the translation, because the translator creates these names.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Why not always write \texttt{NobodyStuck}?}
+  Because \alert{waiting is often normal}. Think of two workers and a lock:
+  \begin{center}
+  \begin{tikzpicture}[
+      room/.style={rounded corners=4pt, thick, minimum width=54mm, minimum height=17mm},
+      t/.style={font=\scriptsize}]
+    \foreach \x/\n/\c/\when in {0/a/tlaOrange/Now, 7.2/b/tlaGreen/A moment later} {
+      \node[room, draw=\c, fill=\c!6] (r\n) at (\x,0) {};
+      \node[font=\scriptsize\bfseries, text=\c, above=0.3mm of r\n] {\when};
+    }
+    \node[text=tlaBlue] at (-1.5,0.3) {\large\faUser};
+    \node[t] at (-1.5,-0.3) {1: inside \yes};
+    \node[text=tlaRed] at (0,0.3) {\large\faLock};
+    \node[text=tlaOrange] at (1.5,0.3) {\large\faUser};
+    \node[t] at (1.5,-0.3) {2: waits \no};
+    \node[text=tlaBlue] at (5.7,0.3) {\large\faUser};
+    \node[t] at (5.7,-0.3) {1: done};
+    \node[text=tlaGreen] at (7.2,0.3) {\large\faLockOpen};
+    \node[text=tlaOrange] at (8.7,0.3) {\large\faUser};
+    \node[t] at (8.7,-0.3) {2: can enter \yes};
+    \draw[trans] (ra) -- (rb);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item \code{ENABLED} only sees \alert{now}. Worker 2 cannot move and is not done:
+          \code{NobodyStuck} is violated. A false alarm!
+    \item Better: as long as not all are done, \alert{somebody} can move.
+  \end{itemize}
+\begin{lstlisting}[style=small]
+AllDone == \A w \in 1..N : pc[w] = "Done"
+SomebodyCanMove == AllDone \/ \E w \in 1..N : ENABLED worker(w)
+\end{lstlisting}
+  \begin{itemize}
+    \item No endless process like the clock? Then TLC's deadlock check is enough.
+  \end{itemize}
 \end{frame}
 
 \begin{frame}{The dining philosophers}

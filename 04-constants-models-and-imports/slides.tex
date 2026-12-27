@@ -868,9 +868,9 @@ INVARIANT NoOverdraft
   \begin{itemize}
     \item \code{Users <- MCUsers} means: for the constant \code{Users}, use the \alert{definition} \code{MCUsers}.
     \item \code{=} is for a value written in the \texttt{.cfg}, \code{<-} for the name of a definition.
-    \item Run TLC on the \code{MC_} module (\code{MC} = ``model checking'', only a habit).
-    \item \alert{One spec, many scenarios:} the bank stays as it is. Every scenario gets its own small
-          \code{MC_} module and \texttt{.cfg}.
+    \item Run TLC on the \code{MC_} module.
+    \item \code{MC} stands for ``model checking''. The name is only a convention, TLC does not need it.
+    \item \alert{One spec, many scenarios:} each scenario gets its own \code{MC_} module and \texttt{.cfg}.
   \end{itemize}
 \end{frame}
 
