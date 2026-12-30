@@ -65,7 +65,37 @@
 \section{What is a state machine?}
 % =====================================================================
 
+\begin{frame}{Let us start with a door}
+  \begin{columns}[c]
+    \column{0.6\textwidth}
+    A door is either open or closed. We call these its \alert{states}.
+    The door is always in exactly one of them.
+
+    \medskip
+    The door stays in its state until something happens: somebody opens it, or closes it.
+    We call this an \alert{event}. It brings the door from one state to another.
+
+    \medskip
+    Not every event is possible in every state: you cannot open a door that is already open.
+    \column{0.36\textwidth}
+    \centering
+    \begin{tikzpicture}[sm]
+      \node[state] (c) {closed};
+      \node[state,right=of c] (o) {open};
+      \path (c) edge[bend left=25] node[lbl] {open} (o)
+            (o) edge[bend left=25] node[lbl] {close} (c);
+    \end{tikzpicture}
+  \end{columns}
+  \vspace{1em}
+  \begin{keyidea}[What is a state machine?]
+    A state machine is a description of something that is always in one state,
+    and of the events that bring it from one state to another.
+  \end{keyidea}
+\end{frame}
+
 \begin{frame}{State machines are everywhere}
+  Many things around us work like a state machine. They are in one state, until an event
+  brings them to another:
   \begin{center}
   \begin{tabular}{lll}
     \toprule
@@ -224,21 +254,42 @@ or  await door = "closed";  door := "locked";
 Model checking completed. No error has been found.
 ... 3 distinct states found ...                       (abridged)
 \end{lstlisting}
+  \begin{itemize}
+    \item TLC found exactly the 3 circles of the drawing
+          (\code{pc} is always \code{"Loop"}).
+    \item In each state, it tried all 4 branches. \code{await} only lets the drawn arrows pass.
+    \item No deadlock: every state has an outgoing arrow.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{What if we forget an \texttt{await}?}
+  Let us forget to say that only a \emph{closed} door can be locked:
+\begin{lstlisting}[style=small]
+      either   await door = "closed";  door := "open";     \* open
+      or       await door = "open";    door := "closed";   \* close
+(@\hlline{tlaRed!20}@)      or                               door := "locked";   \* lock: no await!
+      or       await door = "locked";  door := "closed";   \* unlock
+\end{lstlisting}
   \begin{columns}[c]
-    \column{0.5\textwidth}
-    \begin{itemize}
-      \item TLC found exactly the 3 circles of the drawing
-            (\code{pc} is always \code{"Loop"}).
-      \item From each state it tried all 4 branches; the \code{await}s let only the drawn arrows through.
-      \item No deadlock: every state has an outgoing arrow.
-    \end{itemize}
-    \column{0.45\textwidth}
-    \begin{pitfall}[Forgot an \texttt{await}?]
-      Delete \texttt{await door = "closed"} in \emph{lock}.
-      Now an \emph{open} door can become \emph{locked}.
-      TLC still finds 3 states and \alert{no error}: every single state is
-      fine, only the \emph{arrow} is wrong.
-    \end{pitfall}
+    \column{0.36\textwidth}
+    \centering
+    \begin{tikzpicture}[sm]
+      \node[state,initial] (c) {closed};
+      \node[state,right=of c] (o) {open};
+      \node[state,below=1cm of c] (l) {locked};
+      \path (c) edge[bend left=20] node[lbl] {open} (o)
+            (o) edge[bend left=20] node[lbl] {close} (c)
+            (c) edge[bend left=20] node[lbl] {lock} (l)
+            (l) edge[bend left=20] node[lbl] {unlock} (c)
+            (o) edge[bend left=20,tlaRed,very thick] node[lbl] {lock} (l);
+    \end{tikzpicture}
+    \column{0.61\textwidth}
+    Now we can lock an open door: there is a new, wrong arrow from \texttt{open} to \texttt{locked}.
+
+    \medskip
+    But TLC reports \alert{no error}! Our invariant only looks at one state at a time, and
+    the states are still the same three: \texttt{open}, \texttt{closed} and \texttt{locked}.
+    It does not see how we got there.
   \end{columns}
 \end{frame}
 
@@ -473,9 +524,11 @@ State 5: <Loop>               wallet=2 credit=0 cashbox=2 stock=1 drinks=1
 \section{The life cycle of an online order}
 % =====================================================================
 
-\begin{frame}{From the whiteboard}
+\begin{frame}{An online order: our first drawing}
+  We build an online shop. Customers order something, pay, and we ship it. But they can also
+  change their mind. This is what can happen to an order:
   \begin{center}
-  \begin{tikzpicture}[sm,node distance=1.4cm and 2.3cm]
+  \begin{tikzpicture}[sm,node distance=0.8cm and 2.3cm]
     \node[state,initial] (cr) {created};
     \node[state,right=of cr] (pa) {paid};
     \node[state,right=of pa] (sh) {shipped};
@@ -493,9 +546,9 @@ State 5: <Loop>               wallet=2 credit=0 cashbox=2 stock=1 drinks=1
   \small
   The product owner: ``\emph{Before shipping, a customer can cancel or get a refund.
   And an unhappy customer can always get a refund after delivery.}''
-  \begin{tryit}
-    Before we model anything: do you see a problem with this drawing?
-  \end{tryit}
+
+  \medskip
+  \normalsize\textbf{Before we write the spec: do you see a problem with this drawing?}
 \end{frame}
 
 \begin{frame}[fragile]{The recipe, once more}
@@ -547,24 +600,28 @@ while status \notin Final do
 \end{frame}
 
 \begin{frame}[fragile]{Adding data: where are the money and the goods?}
+  \small
+  So far, we only know the \alert{status} of an order. But a shop owner cares about other things:
+  Who has the money? And where are the goods? We add two variables:
+  \begin{itemize}
+    \item \code{money} is with the \code{"customer"} or in the \code{"shop"}.
+    \item \code{goods} are in the \code{"shop"}, on the \code{"truck"} or with the \code{"customer"}.
+  \end{itemize}
   \specfile{Order2\_Goods.tla}
-\begin{lstlisting}[style=tiny]
+\begin{lstlisting}[style=tiny,basicstyle=\ttfamily\fontsize{7}{8.2}\selectfont]
 variables status = "created", money = "customer", goods = "shop";
 ...
     while status \notin Final do
-      \* arrows: pay, cancel, ship, deliver, complete (= return period over), ...
       either await status = "created";   status := "paid";      money := "shop";
       or     await status = "created";   status := "cancelled";
       or     await status = "paid";      status := "shipped";   goods := "truck";
       or     await status = "shipped";   status := "delivered"; goods := "customer";
-      or     await status = "delivered"; status := "completed";
+      or     await status = "delivered"; status := "completed";   \* return period over
       \* refund: "an unhappy customer gets the money back"
       or     await status \in {"paid", "delivered"};
-             status := "refunded";  money := "customer";
+                                         status := "refunded";  money := "customer";
       end either;
 \end{lstlisting}
-  \small \code{money}: \code{"customer"} or \code{"shop"};\quad
-  \code{goods}: \code{"shop"}, \code{"truck"} or \code{"customer"}.
 \end{frame}
 
 \begin{frame}[fragile]{A rule the business \emph{really} cares about}
@@ -596,7 +653,7 @@ State 5: <Loop>              status="refunded"  money="customer" goods="customer
   \begin{itemize}
     \item Every single arrow is fine. The \alert{path} is the problem:
           refund after delivery \emph{without a return}.
-    \item The whiteboard drawing was ``obviously right''. TLC needed 4 steps to show it is not.
+    \item Our first drawing was ``obviously right''. TLC needed 4 steps to show it is not.
   \end{itemize}
   \begin{keyidea}
     Invariants about \emph{data} (money, goods) find illegal \emph{paths}
@@ -691,10 +748,14 @@ No error has been found.   (abridged)
 \end{frame}
 
 \begin{frame}[fragile]{The handshake in PlusCal}
+  \small
+  The client sends a request (\code{"req"}) and waits. The server gets it and answers
+  \code{"ack"} (\emph{acknowledged}). When the client gets the answer, it is done.
+
   \specfile{ClientServer1\_Reliable.tla}
   \begin{columns}[T]
     \column{0.5\textwidth}
-\begin{lstlisting}[style=tiny]
+\begin{lstlisting}[style=tiny,basicstyle=\ttfamily\fontsize{7}{8.2}\selectfont]
 EXTENDS Sequences
 (*--algorithm handshake
 variables toServer = <<>>, toClient = <<>>;
@@ -712,7 +773,7 @@ begin
 end process;
 \end{lstlisting}
     \column{0.47\textwidth}
-\begin{lstlisting}[style=tiny]
+\begin{lstlisting}[style=tiny,basicstyle=\ttfamily\fontsize{7}{8.2}\selectfont]
 fair process server = "server"
 begin
   Serve:
@@ -725,8 +786,8 @@ end process;
 end algorithm; *)
 \end{lstlisting}
     \small
-    The client's machine has no cycle and no choices, so it needs no
-    \code{either}: one label per arrow is enough.
+    The client never has a choice between two arrows. So we need no \code{either},
+    only one label per arrow.
   \end{columns}
 \end{frame}
 
@@ -780,11 +841,14 @@ State 3: Stuttering                                         (abridged)
   it says a process \emph{keeps taking steps}, not \emph{which branch} of an \code{either} it takes.
 \end{frame}
 
-\begin{frame}[fragile,shrink=7]{The usual fix: retry after a timeout}
+\begin{frame}[fragile]{The usual fix: retry after a timeout}
+  \small
+  We \alert{fix} this: if the client gets no answer for some time, it sends the request again.
+
   \specfile{ClientServer3\_Retry.tla}
   \begin{columns}[T]
     \column{0.5\textwidth}
-\begin{lstlisting}[style=tiny]
+\begin{lstlisting}[style=tiny,basicstyle=\ttfamily\fontsize{7}{8.2}\selectfont]
 process client = "client"
 variables cstate = "idle", tries = 0;
 begin
@@ -804,7 +868,7 @@ begin
 end process;
 \end{lstlisting}
     \column{0.47\textwidth}
-\begin{lstlisting}[style=tiny]
+\begin{lstlisting}[style=tiny,basicstyle=\ttfamily\fontsize{7}{8.2}\selectfont]
   Serve:   \* in the server
     while TRUE do
       await toServer /= <<>>;
@@ -862,30 +926,33 @@ end process;
 \section{Refinement: a taster}
 % =====================================================================
 
-\begin{frame}[shrink]{Two views of the same order}
+\begin{frame}{Two views of the same order}
+  \small
+  You order a book online. The shop only tells you: ``paid''. But in the warehouse, somebody picks
+  the book from the shelf, packs it and ships it. So we draw the \alert{same} order twice:
   \begin{center}
-  \begin{tikzpicture}[sm,node distance=0.9cm and 1.05cm,
-      every state/.style={draw=tlaBlue,fill=tlaBlue!6,minimum size=10mm,inner sep=1pt,font=\tiny\ttfamily}]
+  \begin{tikzpicture}[sm,scale=0.85,transform shape,node distance=0.9cm and 1.15cm,
+      every state/.style={draw=tlaBlue,fill=tlaBlue!6,minimum size=11mm,inner sep=1pt,font=\scriptsize\ttfamily}]
     % abstract (customer)
-    \begin{scope}[every state/.style={draw=tlaGreen,fill=tlaGreen!8,minimum size=10mm,inner sep=1pt,font=\tiny\ttfamily}]
+    \begin{scope}[every state/.style={draw=tlaGreen,fill=tlaGreen!8,minimum size=11mm,inner sep=1pt,font=\scriptsize\ttfamily}]
       \node[state] (aop) {open};
       \node[state,right=3.0cm of aop] (apa) {paid};
       \node[state,right=3.0cm of apa] (ade) {delivered};
-      \node[state] (aca) at ($(aop)!0.5!(apa)+(0,1.2)$) {cancelled};
-      \node[state] (are) at ($(apa)!0.5!(ade)+(0,1.2)$) {refunded};
+      \node[state] (aca) at ($(aop)!0.5!(apa)+(0,0.95)$) {cancelled};
+      \node[state] (are) at ($(apa)!0.5!(ade)+(0,0.95)$) {refunded};
       \path (aop) edge (apa) (apa) edge (ade)
             (aop) edge (aca) (apa) edge (are);
     \end{scope}
     \node[left=0.3cm of aop,font=\scriptsize\bfseries,align=right,tlaGreen] {customer\\(abstract)};
     % detailed (warehouse)
-    \node[state,below=1.1cm of aop] (cr) {created};
+    \node[state,below=0.85cm of aop] (cr) {created};
     \node[state,right=of cr] (pa) {paid};
     \node[state,right=of pa] (pi) {picking};
     \node[state,right=of pi] (pk) {packed};
     \node[state,right=of pk] (sh) {shipped};
     \node[state,right=of sh] (de) {delivered};
-    \node[state,below=0.7cm of cr] (ca) {cancelled};
-    \node[state,below=0.7cm of pi] (re) {refunded};
+    \node[state,below=0.4cm of cr] (ca) {cancelled};
+    \node[state,below=0.4cm of pi] (re) {refunded};
     \path (cr) edge (pa) (pa) edge (pi) (pi) edge (pk) (pk) edge (sh) (sh) edge (de)
           (cr) edge (ca) (pa) edge (re) (pi) edge (re);
     \node[left=0.3cm of cr,font=\scriptsize\bfseries,align=right,tlaBlue] {warehouse\\(detailed)};
@@ -895,9 +962,7 @@ end process;
     \end{scope}
   \end{tikzpicture}
   \end{center}
-  \small The warehouse needs more detail (\texttt{picking}, \texttt{packed}); the customer only
-  sees \emph{paid}. The \alert{detailed} machine should still \emph{look like} the
-  \alert{abstract} one from the outside.
+  The warehouse has more \alert{detail}. But for the customer, it must look like the upper drawing.
 \end{frame}
 
 \begin{frame}{The mapping}
