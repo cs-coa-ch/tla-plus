@@ -7,8 +7,8 @@ rarely hit: lost updates, deadlocks, and requests that never get an answer.
 
 The slides are for programmers who are new to formal methods. The first
 lectures cover the languages, the middle ones concurrency and temporal logic,
-and the last ones apply it all to algorithms, data structures, state machines
-and business rules. The appendices cover a helper module,
+and the last ones apply it all to algorithms, data structures, state machines,
+business rules and machines in a factory. The appendices cover a helper module,
 how PlusCal is translated to TLA+, and linearizability.
 
 The chapter structure follows *Practical TLA+* (Hillel Wayne, Apress 2018), but
@@ -28,6 +28,7 @@ many small everyday examples, and every example as a runnable spec.**
 - [Lecture 8: Data Structures](https://cs-coa-ch.github.io/tla-plus/tla-plus-08-data-structures.pdf)
 - [Lecture 9: State Machines](https://cs-coa-ch.github.io/tla-plus/tla-plus-09-state-machines.pdf)
 - [Lecture 10: Business Logic](https://cs-coa-ch.github.io/tla-plus/tla-plus-10-business-logic.pdf)
+- [Lecture 11: Industrial Informatics](https://cs-coa-ch.github.io/tla-plus/tla-plus-11-industrial-informatics.pdf)
 - [Appendix A: Writing Your Own Helper Module](https://cs-coa-ch.github.io/tla-plus/tla-plus-appendix-a-helper-module.pdf)
 - [Appendix B: From PlusCal to TLA+](https://cs-coa-ch.github.io/tla-plus/tla-plus-appendix-b-pluscal-to-tla.pdf)
 - [Appendix C: Linearizability](https://cs-coa-ch.github.io/tla-plus/tla-plus-appendix-c-linearizability.pdf)
@@ -89,6 +90,7 @@ concepts are introduced in the listed order.
 | `08-data-structures` | 8 Data Structures | specifying a structure as a set of all valid values; validity predicates; generating all instances; putting a structure into a reusable module | stack, queue, bounded queue, linked lists & cycle detection, binary search tree property |
 | `09-state-machines` | 9 State Machines | modelling a system as a state machine; one action per transition; `either` over transitions; guards; abstract vs detailed machine (refinement taster) | door with lock, vending machine, order life cycle, simple client/server handshake |
 | `10-business-logic` | 10 Business Logic | turning requirements into invariants and liveness properties; finding contradictions/gaps in requirements; adding features one at a time and re-checking | a family with wishes: asking a parent, changing a wish, asking both parents, a jar with money |
+| `11-industrial-informatics` | -- | concurrent changes on a server: lock and version number; handshake with signals; from the spec to a test of the real system | the settings of a milling machine (digital twin, AAS), a robot and a conveyor belt |
 | `appendix-a-helper-module` | Appendix A | building your own utility module (`Max`, `Min`, `SumSeq`, `Range`, `Count`, ...) and testing it | |
 | `appendix-b-pluscal-to-tla` | Appendix B | how PlusCal is translated: `VARIABLES`, `Init`, actions, primed variables, `UNCHANGED`, `pc`, `Next`, `Spec`, `vars`, fairness; writing raw TLA+ | |
 | `appendix-c-linearizability` | (new) | what "correct answers" means for concurrent requests; linearizability as an invariant: sequential specification, all orders which respect time; reading its error traces; testing the invariant itself. Needs only lectures 0 to 5 | server which counts likes: race, atomic fix, stale cache |

@@ -1,0 +1,933 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../common/preamble.tex}
+
+\title{Lecture 11: Industrial Informatics}
+\subtitle{TLA+ and PlusCal --- a gentle introduction for practitioners}
+\date{}
+\author{}
+
+% Code which has to fit next to an explanation
+\lstdefinestyle{mini}{basicstyle=\ttfamily\fontsize{7.5}{8.9}\selectfont}
+
+\tikzset{
+  dev/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners=2pt,font=\small,align=center,
+    minimum width=2.6cm,minimum height=9mm},
+  srv/.style={dev,draw=tlaOrange,fill=tlaOrange!12},
+  note/.style={font=\scriptsize,align=center},
+}
+
+% Drawing of the robot cell: a part at (#1,#2), and an arm from #1 to #2 of width #3
+\newcommand{\cellpart}[2]{%
+  \draw[tlaGreen!50!black,fill=tlaGreen!55] (#1,#2) rectangle ++(0.7,0.62);
+  \draw[tlaGreen!50!black,fill=tlaGreen!30] (#1,#2+0.62) -- ++(0.2,0.17) -- ++(0.7,0) -- ++(-0.2,-0.17) -- cycle;
+  \draw[tlaGreen!50!black,fill=tlaGreen!75!black] (#1+0.7,#2) -- ++(0.2,0.17) -- ++(0,0.62) -- ++(-0.2,-0.17) -- cycle;}
+\newcommand{\cellarm}[3]{%
+  \draw[line width=#3,line cap=round,tlaOrange!55!black] #1 -- #2;
+  \draw[line width=#3-1.8pt,line cap=round,tlaOrange!80] #1 -- #2;}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{frame}{Where we are}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{You already know}
+    \begin{itemize}
+      \item processes, labels and locks (L5)
+      \item deadlock, \texttt{\textasciitilde>} and \texttt{fair} (L5, L6)
+      \item machines that talk to each other (L9)
+      \item asking questions about the rules (L10)
+    \end{itemize}
+    \column{0.48\textwidth}
+    \textbf{Today}
+    \begin{itemize}
+      \item no new TLA+ syntax
+      \item we visit a \alert{factory}, and use what we have learned
+      \item two examples: a server with the settings of a machine, and two machines
+            that work together
+    \end{itemize}
+  \end{columns}
+  \vspace{0.6em}
+  \begin{keyidea}
+    You do not need to know anything about factories. We explain every machine that we use.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{Today's goals}
+  After this lecture you can
+  \begin{enumerate}
+    \item explain what a \textbf{digital twin} is, and why several programs change it at the same time;
+    \item find out if a server can \textbf{mix} the changes of two clients;
+    \item protect a change with a \textbf{lock} or with a \textbf{version number};
+    \item write a \textbf{handshake} between two machines, and check it;
+    \item use the same rule in the \textbf{spec} and in a \textbf{test} of the real server.
+  \end{enumerate}
+  \medskip
+  All examples: \texttt{11-industrial-informatics/specs/}.
+\end{frame}
+
+% =====================================================================
+\section{Computers in a factory}
+% =====================================================================
+
+\begin{frame}{What is industrial informatics?}
+  Industrial informatics is about the computers which run \alert{machines}: in a bakery, in a
+  car factory, in a water plant. Many of them work together:
+  \begin{itemize}
+    \item A small computer in each machine reads the sensors and switches the motors.
+          It is called a \textbf{PLC} (programmable logic controller).
+    \item A planning system decides what is produced today.
+    \item An operator stands next to the machine, and changes settings on a screen.
+  \end{itemize}
+  \medskip
+  \textbf{Why is this a good place for TLA+?}
+  \begin{itemize}
+    \item Many things happen \alert{at the same time}.
+    \item A bug can break a machine, not only a web page.
+    \item You cannot try everything on the real machine. It is expensive, and it has work to do.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{The digital twin}
+  A program should not have to know every machine and its cables. So a server keeps a
+  description of the machine: its name, its manual, its settings. This is the \alert{digital twin}.
+  \begin{center}
+  \begin{tikzpicture}
+    \node[dev] (p) at (0,0.8) {\faCalendar*\ Planning};
+    \node[dev] (o) at (0,-0.8) {\faUser\ Operator};
+    \node[srv,minimum height=16mm,minimum width=3.4cm] (s) at (5,0) {\faServer\ \textbf{Digital twin}\\ speed: 8000\\ feed: 800};
+    \node[dev] (m) at (10.2,0) {\faCogs\ Milling\\ machine};
+    \draw[trans] (p) -- node[above,note,sloped]{change} (s);
+    \draw[trans] (o) -- node[below,note,sloped]{change} (s);
+    \draw[trans] (s) -- node[above,note]{settings} (m);
+  \end{tikzpicture}
+  \end{center}
+  In industry, there is a standard for this: the \textbf{Asset Administration Shell} (AAS).
+  Programs read and change it over HTTP, like any other web server:
+  \texttt{GET} to read, \texttt{PUT} to replace.
+\end{frame}
+
+% =====================================================================
+\section{Example 1: machine settings}
+% =====================================================================
+
+\begin{frame}{Two numbers that belong together}
+  A milling machine cuts metal with a tool that turns. It has two important settings:
+  \begin{itemize}
+    \item \textbf{speed}: how fast the tool turns (turns per minute)
+    \item \textbf{feed}: how fast the tool moves through the metal (millimetres per minute)
+  \end{itemize}
+  \begin{center}
+  \small
+  \renewcommand{\arraystretch}{1.2}
+  \begin{tabular}{rrl}
+    \toprule
+    speed & feed & \\
+    \midrule
+    8000 & 800  & \yes\ fine \\
+    4000 & 400  & \yes\ fine: turns slowly, moves slowly \\
+    8000 & 1200 & \yes\ fine: a bit faster \\
+    4000 & 1200 & \no\ turns slowly, but moves fast: \alert{the tool can break!} \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  Each number is fine alone. It is the \alert{pair} that matters.
+\end{frame}
+
+\begin{frame}{Two changes at the same time}
+  Now the settings are 8000 and 800. Two clients want to change them:
+  \begin{center}
+  \begin{tikzpicture}
+    \node[dev,minimum width=5.2cm] (p) at (0,0.9) {\faCalendar*\ \textbf{Planning}: we are late, go faster\\ \texttt{PUT} speed 8000, feed \alert{1200}};
+    \node[dev,minimum width=5.2cm] (o) at (0,-0.9) {\faUser\ \textbf{Operator}: strange noise, slow down\\ \texttt{PUT} speed \alert{4000}, feed \alert{400}};
+    \node[srv,minimum height=14mm] (s) at (7,0) {\faServer\ speed: 8000\\ \phantom{\faServer\ }feed: 800};
+    \draw[trans] (p.east) -- (s); \draw[trans] (o.east) -- (s);
+  \end{tikzpicture}
+  \end{center}
+  Each client sends \emph{both} numbers, because they belong together.
+
+  \medskip
+  \textbf{What do we expect?} One of them comes last. So in the end, we have the pair of the planning,
+  or the pair of the operator. Both pairs are fine.
+\end{frame}
+
+\begin{frame}{The server wants to save work}
+  Real settings are long lists, and most values stay the same. So our server does not write everything.
+  It works in two steps:
+  \begin{enumerate}
+    \item \textbf{Read} what is stored now.
+    \item \textbf{Write} only the numbers which are \alert{different}.
+  \end{enumerate}
+  \medskip
+  For the planning, this looks like this:
+  \begin{center}
+  \small
+  \renewcommand{\arraystretch}{1.2}
+  \begin{tabular}{lrrl}
+    \toprule
+    & stored & new & what the server does \\
+    \midrule
+    speed & 8000 & 8000 & the same: \alert{do not write} \\
+    feed  & 800  & 1200 & different: write 1200 \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  This is a good idea, and with one client, it always works. \textbf{And with two?}
+\end{frame}
+
+\begin{frame}{What do we need in the spec?}
+  Let us look at the whole setting once more. There are three pairs of numbers:
+  \begin{center}
+  \begin{tikzpicture}[card/.style={dev,minimum width=3.3cm,minimum height=1.9cm}]
+    \node[card] (p) at (0,0) {\faCalendar*\ \textbf{Planning}\\ wants\\ speed 8000\\ feed \alert{1200}};
+    \node[card,draw=tlaOrange,fill=tlaOrange!12] (s) at (5.4,0) {\faServer\ \textbf{Server}\\ stored at the start\\ speed 8000\\ feed 800};
+    \node[card] (o) at (10.8,0) {\faUser\ \textbf{Operator}\\ wants\\ speed \alert{4000}\\ feed \alert{400}};
+    \draw[trans] ([yshift=3mm]s.west) -- node[above,note]{1. read} ([yshift=3mm]p.east);
+    \draw[trans] ([yshift=-3mm]p.east) -- node[below,note]{2. write} ([yshift=-3mm]s.west);
+    \draw[trans] ([yshift=3mm]s.east) -- node[above,note]{1. read} ([yshift=3mm]o.west);
+    \draw[trans] ([yshift=-3mm]o.west) -- node[below,note]{2. write} ([yshift=-3mm]s.east);
+    \node[below=1mm of p,font=\ttfamily\small,text=tlaBlue] {Want["planner"]};
+    \node[below=1mm of s,font=\ttfamily\small,text=tlaBlue] {Old};
+    \node[below=1mm of o,font=\ttfamily\small,text=tlaBlue] {Want["operator"]};
+  \end{tikzpicture}
+  \end{center}
+  The names in blue are the names in our spec. These three pairs never change.
+
+  \medskip
+  Only the pair on the server changes. We call it \texttt{stored}, and it starts as \texttt{Old}. For each
+  client, the server first reads and then writes. But \alert{the steps of the two clients can mix}.
+\end{frame}
+
+\begin{frame}[fragile]{The spec (1/2): the two clients}
+  First we write down what is stored at the start, and what each client wants:
+  \specfile{Mill1\_OnlyChanges.tla}
+\begin{lstlisting}[style=small]
+Old  == [speed |-> 8000, feed |->  800]
+
+Want == [planner  |-> [speed |-> 8000, feed |-> 1200],
+         operator |-> [speed |-> 4000, feed |->  400]]
+
+Clients == {"planner", "operator"}
+\end{lstlisting}
+  Then our rule: the stored pair is always the old one, or one that a client wants.
+\begin{lstlisting}[style=small]
+NoMix == stored \in {Old, Want["planner"], Want["operator"]}
+\end{lstlisting}
+  So every pair which \alert{nobody asked for} is an error, not only 4000 and 1200.
+\end{frame}
+
+\begin{frame}[fragile]{The spec (2/2): the server}
+  Each request is a process. The two labels are the two steps of the server:
+\begin{lstlisting}[style=small,basicstyle=\ttfamily\fontsize{7.5}{8.8}\selectfont]
+variables stored = Old;
+
+process client \in Clients
+variables seen = Old;
+begin
+  Read:
+    seen := stored;
+  Write:
+    stored := [p \in {"speed", "feed"} |->
+                 IF Want[self][p] # seen[p] THEN Want[self][p]
+                                            ELSE stored[p]];
+end process;
+...
+(@\hlnew@)NoMix == stored \in {Old, Want["planner"], Want["operator"]}     \* our invariant
+\end{lstlisting}
+  Is the new number different from what I have \emph{seen}? Then write it.
+  If not, keep the number that is there \emph{now}. After every step, TLC checks \texttt{NoMix}.
+\end{frame}
+
+\begin{frame}[fragile]{TLC finds: a pair that nobody asked for (1/2)}
+  We run TLC, and it stops with an error:
+\begin{lstlisting}[style=tlc]
+Error: Invariant NoMix is violated.
+State 1: <Initial predicate>
+   stored = [speed |-> 8000, feed |-> 800]
+State 2: <Read("planner")>
+   stored = [speed |-> 8000, feed |-> 800]
+State 3: <Read("operator")>
+   stored = [speed |-> 8000, feed |-> 800]
+State 4: <Write("operator")>
+   stored = [speed |-> 4000, feed |-> 400]
+State 5: <Write("planner")>
+(@\hlline{tlaRed}@)   stored = [speed |-> 4000, feed |-> 1200]        (abridged)
+\end{lstlisting}
+  In the last state, the speed comes from the operator, and the feed comes from the planning.
+  \alert{Nobody asked for this pair.} How could this happen?
+\end{frame}
+
+\begin{frame}{TLC finds: a pair that nobody asked for (2/2)}
+  \begin{center}
+  \begin{tikzpicture}[x=2.3cm,
+      say/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners=2pt,font=\scriptsize,align=center,
+        text width=2cm,minimum height=1.05cm,inner sep=2pt},
+      pair/.style={draw=tlaOrange,fill=tlaOrange!12,rounded corners=2pt,font=\small,align=center,
+        minimum width=1.5cm,minimum height=1.05cm,inner sep=2pt},
+      num/.style={circle,draw=tlaBlue,fill=white,inner sep=1.2pt,font=\scriptsize\bfseries}]
+    % who
+    \node[font=\small,align=center] at (0,1.55) {\faCalendar*\\ Planning};
+    \node[font=\small,anchor=east] at (0.2,0) {\faServer\ \texttt{stored}};
+    \node[font=\scriptsize,align=right,anchor=east,text=tlaGray] at (0.63,0) {speed\\[2pt] feed};
+    \node[font=\small,align=center] at (0,-1.55) {\faUser\\ Operator};
+    % the server over time
+    \node[pair] (s1) at (1,0) {8000\\ 800};
+    \node[pair] (s2) at (2,0) {8000\\ 800};
+    \node[pair] (s3) at (3,0) {8000\\ 800};
+    \node[pair] (s4) at (4,0) {\textbf{4000}\\ \textbf{400}};
+    \node[pair,draw=tlaRed,fill=tlaRed!10,very thick] (s5) at (5,0) {4000\\ \color{tlaRed}\textbf{1200}};
+    \foreach \a/\b in {s1/s2,s2/s3,s3/s4,s4/s5} \draw[trans,tlaGray] (\a) -- (\b);
+    % the clients
+    \node[font=\scriptsize,align=center,text=tlaGray] at (1,-0.8) {at the start};
+    \node[say] (p2) at (2,1.55) {\textbf{read}\\ ``Only the feed is different.''};
+    \node[say] (o3) at (3,-1.55) {\textbf{read}\\ ``Both are different.''};
+    \node[say] (o4) at (4,-1.55) {\textbf{write} both:\\ 4000 and 400};
+    \node[say,draw=tlaRed] (p5) at (5,1.55) {\textbf{write} only the feed: 1200};
+    \draw[trans] (s2) -- (p2); \draw[trans] (s3) -- (o3);
+    \draw[trans] (o4) -- (s4); \draw[trans,tlaRed] (p5) -- (s5);
+    \draw[dashed,tlaRed] (p2) -- node[above,font=\scriptsize,text=tlaRed]{does not see the new speed} (p5);
+    \foreach \n in {1,...,5} \node[num] at (s\n.north west) {\n};
+    % time
+    \draw[trans,tlaGray] (0.62,-2.35) -- (5.55,-2.35) node[above,font=\small,text=black] {$t$};
+    \foreach \n in {1,...,5} \draw[tlaGray] (\n,-2.28) -- (\n,-2.42);
+    \node[font=\small,anchor=east] at (0.55,-2.35) {\faClock[regular]\ time};
+  \end{tikzpicture}
+  \end{center}
+  The planning has seen the speed 8000, so it does not write it. But now it is 4000!
+
+  \smallskip
+  \textbf{And nobody gets an error.} Both clients hear: ``OK, stored.''
+\end{frame}
+
+\begin{frame}{Would a test find this?}
+  Probably not:
+  \begin{itemize}
+    \item With one request after the other, everything is fine.
+    \item With two requests at the same time, both have to read \emph{before} one of them writes.
+          This can be less than a thousandth of a second.
+    \item Even if it happens, both answers are ``OK''. The test must also look at the stored
+          pair \emph{afterwards}.
+  \end{itemize}
+  \medskip
+  TLC does not need luck. It tries \alert{all} orders of the four steps.
+  \begin{keyidea}[A question to remember]
+    Your program looks at something, and then does something. What if the world changes
+    \alert{in between}?
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Repair: one request at a time}
+  You know the repair from lecture 5: a lock. Who reads the settings keeps the others out until
+  everything is written:
+  \specfile{Mill2\_Lock.tla}
+\begin{lstlisting}[style=mini]
+(@\hlnew@)  Lock:
+(@\hlnew@)    await lock = "free";
+(@\hlnew@)    lock := self;
+  Read:
+    seen := stored;
+  Write:
+    stored := [p \in {"speed", "feed"} |->
+                 IF Want[self][p] # seen[p] THEN Want[self][p]
+                                            ELSE stored[p]];
+(@\hlnew@)  Unlock:
+(@\hlnew@)    lock := "free";
+\end{lstlisting}
+  TLC: \yes\ \texttt{NoMix} holds. Now ``what I have seen'' and ``what is there now'' are always
+  the same.
+\end{frame}
+
+\begin{frame}{But is the operator happy?}
+  There is no mix any more. But look at this story:
+  \begin{center}
+  \begin{tikzpicture}[st/.style={dev,text width=2.75cm,minimum height=1.5cm},x=3.6cm]
+    \node[st] (a) at (0,0) {Planning looks at the settings:\\ 8000 and 800};
+    \node[st] (b) at (1,0) {Operator hears a noise, sets\\ 4000 and 400};
+    \node[st,draw=tlaRed,fill=tlaRed!8] (c) at (2,0) {Planning sets\\ 8000 and 1200};
+    \node[st,draw=tlaRed,fill=tlaRed!8] (d) at (3,0) {The machine is \alert{faster} than before};
+    \draw[trans] (a) -- (b); \draw[trans] (b) -- (c); \draw[trans] (c) -- (d);
+  \end{tikzpicture}
+  \end{center}
+  The pair is fine, so \texttt{NoMix} holds. But the change of the operator is gone, and nobody told
+  them. The planning did not even \emph{know} that somebody had slowed the machine down.
+
+  \medskip
+  So we need one more rule: \alert{nobody overwrites settings which they have not seen.}
+\end{frame}
+
+\begin{frame}[fragile]{The new rule in the spec}
+  How do we know what a client has seen? We count the changes. Each change gives the settings a new
+  \alert{version number}:
+  \specfile{Mill3\_LastWins.tla}
+\begin{lstlisting}[style=mini]
+variables stored = Old, version = 1, blind = FALSE;
+
+process client \in Clients
+variables seen = 0;
+begin
+  Get:
+    seen := version;
+  Put:
+(@\hlnew@)    blind   := blind \/ version # seen;    \* only for the check
+    stored  := Want[self];
+    version := version + 1;
+end process;
+\end{lstlisting}
+  Our rule is \texttt{NobodyIsBlind == \textasciitilde blind}. TLC finds an error, although \texttt{Put} is only one step:
+  both clients look at version 1, and then both write.
+\end{frame}
+
+\begin{frame}[fragile]{Repair: say which version you have seen}
+  The client sends the version number together with the new settings. If it is too old, the server
+  says no:
+  \specfile{Mill4\_Version.tla}
+\begin{lstlisting}[style=mini]
+  Put:
+(@\hlnew@)    if version = seen then
+      blind   := blind \/ version # seen;  \* only for the check
+      stored  := Want[self];
+      version := version + 1;
+      answer[self] := "ok";
+(@\hlnew@)    else
+(@\hlnew@)      answer[self] := "look again";
+(@\hlnew@)    end if;
+\end{lstlisting}
+  TLC: \yes\ \texttt{NoMix} and \texttt{NobodyIsBlind} hold.
+
+  \medskip
+  HTTP can do this already. The version is called \texttt{ETag}, the client sends it
+  back as \texttt{If-Match}, and ``look again'' is the answer \texttt{412}.
+\end{frame}
+
+\begin{frame}{What does the client do with ``look again''?}
+  The easy answer is: get the new version number, and send the same settings again.
+  \alert{This is wrong!} Then the planning overwrites the operator again, only a bit later.
+
+  \medskip
+  The client has to look at the \emph{new settings}, and think again:
+  \begin{itemize}
+    \item ``The operator has slowed the machine down. I do not make it faster now.''
+    \item Or it asks a person: ``The settings have changed. What do you want to do?''
+  \end{itemize}
+  \medskip
+  You know this from shared documents: ``Somebody else has changed this file. Do you want to
+  overwrite it?''
+\end{frame}
+
+\begin{frame}{Why is a lock not enough?}
+  The operator opens the settings at 10:00, thinks, and presses ``Save'' at 10:05:
+  \begin{center}
+  \begin{tikzpicture}[x=1.15cm]
+    \draw[trans,tlaGray] (0,0) -- (10.4,0) node[right,font=\small,text=black] {$t$};
+    \foreach \x/\l in {0.8/10:00,9/10:05} {
+      \draw[very thick,tlaOrange] (\x,-0.28) -- (\x,0.28);
+      \node[note,below] at (\x,-0.3) {\l};
+      \node[note,above,text=tlaOrange] at (\x,0.3) {\faLock};
+    }
+    \node[note,above] at (0.8,0.7) {server reads\\ the settings};
+    \node[note,above] at (9,0.7) {server writes\\ the settings};
+    \draw[<->,thick,tlaBlue] (1.1,0.35) -- node[above,font=\small]{\faUser\ the operator thinks: \textbf{5 minutes}} (8.7,0.35);
+    \node[note,below,text=tlaRed] at (4.9,-0.1) {here, anybody can change the settings};
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item The \textbf{lock} (\faLock) is closed only while the server works, for a few milliseconds. It makes sure
+          that two requests do not mix.
+    \item Could we keep it closed for the whole five minutes? Then all others have to wait. And what if the
+          operator goes for lunch?
+    \item So during these five minutes, nothing is locked. The \textbf{version number} does not stop
+          the others. But at 10:05, the server \alert{notices} that somebody was faster.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}{What does this mean for your work?}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{\faServer\ If you write the server}
+    \begin{enumerate}
+      \item Do ``read, then write'' as \alert{one step}, with a lock or in the database.
+      \item Give everything that people can edit a \alert{version number}.
+      \item Compare the version and write \alert{in the same step}. Otherwise, somebody can come in between again!
+    \end{enumerate}
+    \column{0.48\textwidth}
+    \textbf{\faLaptop\ If you write the client}
+    \begin{enumerate}
+      \item Send values that belong together in \alert{one request}.
+      \item Send the version that you have \alert{seen}.
+      \item If the server says ``look again'', show the new values. Do not just send yours again.
+    \end{enumerate}
+  \end{columns}
+  \medskip
+  \begin{tryit}[Ask this about your own system]
+    Two people open the same form. Both change something, and both press ``Save''. What happens?
+    If you do not know, try it with a colleague. It takes one minute.
+  \end{tryit}
+\end{frame}
+
+% =====================================================================
+\section{Example 2: robot and conveyor}
+% =====================================================================
+
+\begin{frame}{Two machines work together}
+  A conveyor belt brings parts to a robot. The robot takes them away:
+  \begin{center}
+  \begin{tikzpicture}[scale=0.88]
+    % --- floor
+    \fill[tlaGray!12] (-0.4,0) -- (13.6,0) -- (13.9,0.35) -- (-0.1,0.35) -- cycle;
+    \draw[tlaGray!50] (-0.4,0) -- (13.6,0);
+    % --- conveyor: legs, side of the belt, belt, rollers
+    \foreach \x in {0.55,3.75} {
+      \fill[tlaGray!70] (\x,0.08) rectangle ++(0.16,0.85);
+      \fill[tlaGray!90!black] (\x-0.12,0.02) rectangle ++(0.4,0.09);
+    }
+    \fill[black!65] (0.1,1.22) -- (4.4,1.22) -- (4.75,1.5) -- (0.45,1.5) -- cycle;
+    \foreach \x in {0.6,1.2,...,4.3} \draw[black!40] (\x,1.22) -- ++(0.35,0.28);
+    \draw[draw=black!75,fill=black!55,rounded corners=2.3mm,thick] (-0.1,0.74) rectangle (4.6,1.24);
+    \draw[draw=none,fill=tlaBlue!55,rounded corners=0.8mm] (0.32,0.86) rectangle (4.18,1.12);
+    \foreach \x in {0.16,4.34} {
+      \draw[thick,draw=black!75,fill=tlaGray!30] (\x,0.99) circle (0.17); \fill[black!75] (\x,0.99) circle (0.05); }
+    \draw[-{Stealth[length=2.2mm]},white,very thick] (1.6,0.99) -- (2.9,0.99);
+    \cellpart{0.75}{1.3} \cellpart{2.35}{1.3}
+    % --- the place: a table with a yellow mark, and one part
+    \fill[tlaGray!70] (5.0,0.05) rectangle ++(0.14,1.0); \fill[tlaGray!70] (6.42,0.05) rectangle ++(0.14,1.0);
+    \fill[tlaGray!45] (4.95,1.2) -- (6.6,1.2) -- (6.95,1.5) -- (5.3,1.5) -- cycle;
+    \fill[yellow!80!orange] (5.3,1.25) -- (6.4,1.25) -- (6.64,1.45) -- (5.54,1.45) -- cycle;
+    \fill[tlaGray!85!black] (4.95,1.02) rectangle (6.6,1.2);
+    \cellpart{5.6}{1.3}
+    % --- the box for the finished parts
+    \fill[brown!45!black] (11.3,0.55) rectangle (13.2,1.1);
+    \cellpart{11.45}{0.62} \cellpart{12.25}{0.62}
+    \draw[brown!60!black,fill=brown!45] (11.1,0.05) rectangle (13.1,0.85);
+    \draw[brown!60!black,fill=brown!65] (13.1,0.05) -- (13.4,0.3) -- (13.4,1.1) -- (13.1,0.85) -- cycle;
+    \draw[brown!60!black] (11.1,0.45) -- (13.1,0.45);
+    % --- robot: foot, turning column, two arms, wrist, gripper
+    \draw[black!70,fill=black!55] (8.3,0.05) rectangle (10.1,0.25);
+    \draw[tlaOrange!60!black,fill=tlaOrange!75] (8.6,0.25) -- (8.75,0.95) -- (9.65,0.95) -- (9.8,0.25) -- cycle;
+    \cellarm{(9.2,1.05)}{(8.75,3.05)}{15pt}
+    \cellarm{(8.75,3.05)}{(6.05,3.2)}{11pt}
+    \foreach \x/\y/\r in {9.2/1.05/0.36,8.75/3.05/0.33,6.05/3.2/0.24} {
+      \draw[thick,draw=tlaOrange!50!black,fill=black!60] (\x,\y) circle (\r);
+      \fill[tlaGray!25] (\x,\y) circle (0.42*\r); }
+    \fill[black!65] (5.92,2.55) rectangle (6.18,3.0);
+    \fill[black!75,rounded corners=0.5mm] (5.4,2.35) rectangle (6.7,2.6);
+    \fill[black!60] (5.42,1.72) rectangle (5.55,2.4); \fill[black!60] (6.52,1.72) rectangle (6.65,2.4);
+    % --- names
+    \tikzset{cellname/.style={font=\small\bfseries,inner sep=1pt}}
+    \node[cellname] at (2.2,2.75) {Conveyor};
+    \node[cellname] at (5.78,0.58) {Place};
+    \node[cellname,anchor=west] at (9.45,2.3) {Robot};
+    % --- the two computers, with the two cables
+    \tikzset{plc/.style={draw=tlaBlue,fill=tlaBlue!10,rounded corners=1.5pt,font=\scriptsize,
+      minimum width=2.1cm,minimum height=8.5mm}}
+    \node[plc] (pc) at (2.2,-0.95) {\faMicrochip\ computer};
+    \node[plc] (pr) at (9.2,-0.95) {\faMicrochip\ computer};
+    \draw[tlaBlue,thick] (pc.north) -- (2.2,0.74); \draw[tlaBlue,thick] (pr.north) -- (9.2,0.05);
+    \draw[trans,very thick,tlaGreen] ([yshift=1.8mm]pc.east) -- node[above,note]{\faLightbulb\ \texttt{ready}: ``a part is here''} ([yshift=1.8mm]pr.west);
+    \draw[trans,very thick,tlaRed] ([yshift=-1.8mm]pr.west) -- node[below,note]{\faLightbulb\ \texttt{taken}: ``I have it''} ([yshift=-1.8mm]pc.east);
+  \end{tikzpicture}
+  \end{center}
+  Two cables connect the two computers. On each cable, there is a \alert{signal}: on or off.
+
+  \medskip
+  \textbf{What must never happen?} Two parts at the same place, or a robot that grabs air.
+\end{frame}
+
+\begin{frame}{A signal is like a lamp}
+  The signal \texttt{taken} is like a lamp. The \textbf{robot} switches it, the \textbf{conveyor} looks at it:
+  \begin{itemize}
+    \item The lamp is \alert{on}: the robot says ``I have it''. The part is not at the place any more.
+    \item The lamp is off: the robot says nothing.
+  \end{itemize}
+  \begin{center}
+  \begin{tikzpicture}[x=1.15cm]
+    \node[left,font=\small,align=right] at (0,0.3) {\faRobot\ The robot switches\\ the lamp \texttt{taken}};
+    \fill[yellow!45] (3.3,0) rectangle (4.3,0.6);
+    \draw[very thick,tlaRed] (0.2,0) -- (3.3,0) -- (3.3,0.6) -- (4.3,0.6) -- (4.3,0) -- (8,0);
+    \node[font=\small] at (3.8,0.3) {\faLightbulb};
+    \node[note,above] at (3.8,0.6) {on};
+    \node[note,above] at (1.6,0) {off}; \node[note,above] at (6.2,0) {off};
+    \node[left,font=\small,align=right] at (0,-0.85) {\faEye\ The conveyor looks\\ at the lamp};
+    \foreach \x in {2.6,5.2} {
+      \draw[dashed,tlaGray] (\x,-0.6) -- (\x,-0.05);
+      \node[note] at (\x,-0.85) {\faEye\\ ``It is off.''}; }
+    \draw[trans,tlaGray] (0.2,-1.35) -- (8,-1.35) node[right,font=\small,text=black] {$t$};
+  \end{tikzpicture}
+  \end{center}
+  The conveyor does not look all the time, but only again and again, for example every 10 milliseconds.
+  Here, the lamp was on only \emph{between} two looks. So the conveyor has \alert{missed} it, and does not know
+  that the part is gone.
+\end{frame}
+
+\begin{frame}{A signal is not a message}
+  In lecture 9, our machines sent \emph{messages}. This is a big difference:
+  \begin{center}
+  \small
+  \renewcommand{\arraystretch}{1.3}
+  \begin{tabular}{lll}
+    \toprule
+    & Message (lecture 9) & Signal (today) \\
+    \midrule
+    It is like & a letter in your letter box & a lamp \\
+    You look too late & it is still there & \alert{it is off again: you never know} \\
+    In the spec & a sequence & a variable: \texttt{TRUE} or \texttt{FALSE} \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  In PlusCal, the conveyor waits for the lamp with \texttt{await taken}. It continues only if it gets
+  its turn \emph{while} \texttt{taken} is \texttt{TRUE}.
+
+  \medskip
+  TLC tries all orders of the steps. So it also tries the stories in which the conveyor looks
+  \alert{too late}. We do not have to write anything for this.
+\end{frame}
+
+\begin{frame}[fragile]{First try}
+  The robot switches its signal on, and then off again:
+  \specfile{Robot1\_ShortSignal.tla}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \small\textbf{Conveyor}
+\begin{lstlisting}[style=mini]
+Bring:
+  while TRUE do
+    assert place = "empty";
+    place := "part";
+SayReady:
+    ready := TRUE;
+WaitTaken:
+    await taken;
+    ready := FALSE;
+  end while;
+\end{lstlisting}
+    \column{0.48\textwidth}
+    \small\textbf{Robot}
+\begin{lstlisting}[style=mini]
+Grab:
+  while TRUE do
+    await ready;
+    assert place = "part";
+    place := "empty";
+SayTaken:
+    taken := TRUE;
+Off:
+    taken := FALSE;
+  end while;
+\end{lstlisting}
+  \end{columns}
+  \medskip
+  At the start, \texttt{place = "empty"}, and both signals are off. The two \texttt{assert}s are our
+  rules: no part on top of another one, and no grabbing into the air.
+\end{frame}
+
+\begin{frame}[fragile]{TLC finds: the robot grabs into the air (1/2)}
+  This time, no invariant is broken. One of our two \texttt{assert}s fails:
+\begin{lstlisting}[style=tlc]
+Error: The first argument of Assert evaluated to FALSE;
+(@\hlline{tlaRed}@)"Failure of assertion at line 28, column 7."
+State 1: <Initial predicate>  place="empty"  ready=FALSE  taken=FALSE
+State 2: <Bring>              place="part"   ready=FALSE  taken=FALSE
+State 3: <SayReady>           place="part"   ready=TRUE   taken=FALSE
+State 4: <Grab>               place="empty"  ready=TRUE   taken=FALSE
+State 5: <SayTaken>           place="empty"  ready=TRUE   taken=TRUE
+State 6: <Off>                place="empty"  ready=TRUE   taken=FALSE
+                                                            (abridged)
+\end{lstlisting}
+  In line 28, there is the \texttt{assert} of the robot: \texttt{assert place = "part"}.
+
+  \medskip
+  So after state 6, the robot wants to grab a part, but the place is \alert{empty}. Why?
+\end{frame}
+
+\begin{frame}{TLC finds: the robot grabs into the air (2/2)}
+  \begin{center}
+  \begin{tikzpicture}[x=1.78cm,
+      say/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners=2pt,font=\scriptsize,align=center,
+        text width=1.5cm,minimum height=8mm,inner sep=1.5pt},
+      num/.style={circle,draw=tlaBlue,fill=white,inner sep=1.2pt,font=\scriptsize\bfseries},
+      lampon/.style={circle,draw=orange!80!black,fill=yellow!70,inner sep=1.6pt,font=\scriptsize},
+      lampoff/.style={circle,draw=tlaGray!60,fill=tlaGray!10,text=tlaGray!50,inner sep=1.6pt,font=\scriptsize},
+      place/.style={draw=tlaGray,fill=white,minimum width=9mm,minimum height=6mm,inner sep=0pt},
+      part/.style={draw=tlaGreen!50!black,fill=tlaGreen!55,minimum size=4mm,inner sep=0pt}]
+    % who and what
+    \node[font=\small,anchor=east] at (0.45,1.75) {\faArrowRight\ Conveyor};
+    \node[font=\small,anchor=east] at (0.45,0.8) {place};
+    \node[font=\small\ttfamily,anchor=east] at (0.45,0.1) {ready};
+    \node[font=\small\ttfamily,anchor=east] at (0.45,-0.45) {taken};
+    \node[font=\small,anchor=east] at (0.45,-1.4) {\faRobot\ Robot};
+    % the states
+    \fill[tlaRed!10,rounded corners=2pt] (6.53,-1.95) rectangle (7.47,1.35);
+    \foreach \n in {1,...,6} {
+      \draw[tlaGray!35] (\n,1.3) -- (\n,-0.9);
+      \node[place] (p\n) at (\n,0.8) {};
+      \node[num] at (p\n.north west) {\n}; }
+    \node[place,draw=tlaRed,thick] (p7) at (7,0.8) {\color{tlaRed}\footnotesize empty!};
+    \node[part] at (2,0.8) {}; \node[part] at (3,0.8) {};
+    \foreach \n in {1,2} \node[lampoff] at (\n,0.1) {\faLightbulb};
+    \foreach \n in {3,...,7} \node[lampon] (r\n) at (\n,0.1) {\faLightbulb};
+    \foreach \n in {1,2,3,4,6,7} \node[lampoff] at (\n,-0.45) {\faLightbulb};
+    \node[lampon] at (5,-0.45) {\faLightbulb};
+    % what they do
+    \node[say] at (2,1.75) {brings a part};
+    \node[say] at (3,1.75) {``a part is here''};
+    \node[font=\scriptsize,text=tlaGray] (slow) at (5.3,1.75) {is slow: does nothing};
+    \draw[dashed,tlaGray] (3.5,1.75) -- (slow); \draw[dashed,tlaGray] (slow) -- (7.47,1.75);
+    \node[say] at (4,-1.4) {grabs the part};
+    \node[say] at (5,-1.4) {``I have it''};
+    \node[say] at (6,-1.4) {switches its lamp off};
+    \node[say,draw=tlaRed,fill=white] at (7,-1.4) {\alert{grabs again}};
+    % time
+    \draw[trans,tlaGray] (0.6,-2.15) -- (7.6,-2.15) node[above,font=\small,text=black] {$t$};
+    \node[font=\small,anchor=east] at (0.45,-2.15) {\faClock[regular]\ time};
+  \end{tikzpicture}
+  \end{center}
+  The lamp \texttt{ready} is still on from the \alert{old} part, because the conveyor is slow and has not
+  switched it off yet. The robot believes that this is a \emph{new} part.
+\end{frame}
+
+\begin{frame}[fragile]{Second try: the robot waits until \texttt{ready} is off}
+  We add one step. Before the robot looks for a new part, the old signal has to go:
+  \specfile{Robot2\_BothWait.tla}
+\begin{lstlisting}[style=mini]
+SayTaken:
+    taken := TRUE;
+Off:
+    taken := FALSE;
+(@\hlnew@)WaitNotReady:
+(@\hlnew@)    await ~ready;
+\end{lstlisting}
+  The robot does not grab into the air any more. But now TLC finds a \alert{deadlock}:
+  \begin{enumerate}
+    \item The robot has the part. It switches \texttt{taken} on, and off again.
+    \item The conveyor was a bit slow, and has \alert{missed} it.
+    \item The conveyor waits for \texttt{taken}. The robot waits until \texttt{ready} is off.
+  \end{enumerate}
+  Both wait forever. The factory stands still, and no computer reports an error.
+\end{frame}
+
+\begin{frame}{The handshake: keep your signal on until you get an answer}
+  \begin{center}
+  \begin{tikzpicture}[x=1.25cm]
+    \node[left,font=\small] at (0,1.3) {\texttt{ready} (conveyor)};
+    \draw[very thick,tlaGreen] (0.2,1) -- (1.2,1) -- (1.2,1.6) -- (4.8,1.6) -- (4.8,1) -- (8.4,1);
+    \node[left,font=\small] at (0,-0.1) {\texttt{taken} (robot)};
+    \draw[very thick,tlaRed] (0.2,-0.4) -- (3,-0.4) -- (3,0.2) -- (6.6,0.2) -- (6.6,-0.4) -- (8.4,-0.4);
+    \foreach \x/\y/\n in {1.2/1.6/1,3/0.2/2,4.8/1.6/3,6.6/0.2/4}
+      \node[circle,draw=tlaBlue,fill=white,inner sep=1.3pt,font=\scriptsize\bfseries] at (\x,\y+0.28) {\n};
+    \draw[trans,tlaGray] (1.3,0.95) -- (2.9,0.05);
+    \draw[trans,tlaGray] (3.1,0.3) -- (4.7,1.3);
+    \draw[trans,tlaGray] (4.9,0.95) -- (6.5,0.05);
+  \end{tikzpicture}
+  \end{center}
+  \begin{enumerate}
+    \item Conveyor: ``A part is here.''\hfill \texttt{ready} on
+    \item Robot: ``I have it.''\hfill \texttt{taken} on
+    \item Conveyor: ``I have seen that you have it.''\hfill \texttt{ready} off
+    \item Robot: ``I have seen that you have seen it.''\hfill \texttt{taken} off
+  \end{enumerate}
+  Nobody switches a signal off before the other side has \alert{answered}. So it does not matter
+  how slow the other side is.
+\end{frame}
+
+\begin{frame}[fragile]{The handshake in PlusCal}
+  Two changes: the robot keeps \texttt{taken} on until \texttt{ready} is off, and the conveyor waits
+  until \texttt{taken} is off, too:
+  \specfile{Robot3\_Handshake.tla}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \small\textbf{Conveyor}
+\begin{lstlisting}[style=mini]
+Bring:
+  while TRUE do
+    assert place = "empty";
+    place := "part";
+SayReady:
+    ready := TRUE;
+WaitTaken:
+    await taken;
+    ready := FALSE;
+(@\hlnew@)WaitNotTaken:
+(@\hlnew@)    await ~taken;
+  end while;
+\end{lstlisting}
+    \column{0.48\textwidth}
+    \small\textbf{Robot}
+\begin{lstlisting}[style=mini]
+Grab:
+  while TRUE do
+    await ready;
+    assert place = "part";
+    place := "empty";
+SayTaken:
+    taken := TRUE;
+WaitNotReady:
+(@\hlnew@)    await ~ready;
+    taken := FALSE;
+  end while;
+\end{lstlisting}
+  \end{columns}
+  \medskip
+  Why does the conveyor have to wait for the end of \texttt{taken}? Find out in exercise 2!
+\end{frame}
+
+\begin{frame}[fragile]{Checking the handshake}
+  The two \texttt{assert}s say what must never happen. But a factory which does nothing is not enough!
+  The parts have to \alert{move}:
+\begin{lstlisting}[style=small]
+EveryPartIsTaken == place = "part"  ~> place = "empty"
+NewPartsArrive   == place = "empty" ~> place = "part"
+\end{lstlisting}
+  For this, both processes are \texttt{fair}: a machine may be slow, but it does not stop forever.
+
+  \medskip
+  TLC: \yes\ no part on top of another, no grabbing into the air, no deadlock, and the parts
+  always move on.
+
+  \medskip
+  There are only \textbf{7 states}, and they form a circle. At each moment, exactly one machine can do
+  something, and the other one waits. This is what a good handshake does: \alert{the machines take turns}.
+\end{frame}
+
+% =====================================================================
+\section{From the spec to the real machine}
+% =====================================================================
+
+\begin{frame}{The spec is fine. And the real server?}
+  TLC checks our \emph{description} of the server. The real server is a different thing:
+  \begin{itemize}
+    \item Maybe we believe that something is one step, but it is two.
+    \item Maybe a programmer changes the server next year, and nobody changes the spec.
+  \end{itemize}
+  \medskip
+  So we need both, the spec and the tests. They help each other:
+  \begin{center}
+  \begin{tikzpicture}
+    \node[dev,minimum width=4cm,minimum height=13mm] (s) at (0,0) {\textbf{Spec and TLC}\\ all stories, small model};
+    \node[srv,minimum width=4cm,minimum height=13mm] (t) at (8,0) {\textbf{Test}\\ some stories, real server};
+    \draw[trans] (s.15) -- node[above,note]{``Try \emph{this} story!''} (t.165);
+    \draw[trans] (t.195) -- node[below,note]{``In reality, this is two steps!''} (s.345);
+  \end{tikzpicture}
+  \end{center}
+  TLC tells us \alert{which} two requests are dangerous. The test sends exactly these two to the real
+  server, many times.
+\end{frame}
+
+\begin{frame}[fragile]{The same rule in the test}
+  Our rule \texttt{NoMix} also works in Python. We send both requests at the same time, and then we look at
+  what is stored:
+\begin{lstlisting}[language=Python,style=mini]
+OLD      = {"speed": 8000, "feed":  800}
+PLANNER  = {"speed": 8000, "feed": 1200}
+OPERATOR = {"speed": 4000, "feed":  400}
+
+for _ in range(1000):
+    put(OLD)
+    at_the_same_time(lambda: put(PLANNER),       # each one starts after
+                     lambda: put(OPERATOR))      # a short random pause
+(@\hlnew@)    assert get() in (OLD, PLANNER, OPERATOR)     # NoMix
+\end{lstlisting}
+  \small
+  (\texttt{put}, \texttt{get} and \texttt{at\_the\_same\_time} are small helpers which you write for your server.)
+  \normalsize
+
+  \medskip
+  If the \texttt{assert} fails, we have found the bug in the real server. If it does not fail, we only know
+  that it did not happen in 1000 tries.
+\end{frame}
+
+% =====================================================================
+\begin{frame}{Recap}
+  \begin{recap}
+    \begin{itemize}
+      \item A \textbf{digital twin} is a description of a machine on a server. Many programs change it
+            at the same time.
+      \item ``Read, then write only what is different'' can \textbf{mix} two changes. A lock repairs this.
+      \item A \textbf{version number} makes sure that nobody overwrites what they have not seen.
+      \item A \textbf{signal} is like a lamp: you can miss it. Keep it on until the other side answers.
+      \item TLC finds the dangerous story. A \textbf{test} tries it on the real server, with the same rule.
+    \end{itemize}
+  \end{recap}
+\end{frame}
+
+\begin{frame}{Exercises (1/2)}
+  \begin{tryit}[Exercise 1 --- write everything (easy)]
+    Change \texttt{Mill1\_OnlyChanges.tla}: the server always writes \emph{both} numbers in one step.
+    Do you still need the lock for \texttt{NoMix}? And what if it writes the speed in one step, and the
+    feed in the next one?
+  \end{tryit}
+  \begin{tryit}[Exercise 2 --- forget one line (easy)]
+    Delete \texttt{WaitNotTaken} and its \texttt{await} in \texttt{Robot3\_Handshake.tla}. Which rule breaks?
+    Read the story of TLC, and explain it with the lamps.
+  \end{tryit}
+  \begin{tryit}[Exercise 3 --- try again (medium)]
+    In \texttt{Mill4\_Version.tla}, a client that hears ``look again'' goes back to \texttt{Get}, and
+    sends the same settings. Does \texttt{NobodyIsBlind} still hold? Is the operator happy?
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Exercises (2/2)}
+  \begin{tryit}[Exercise 4 --- after a power cut (medium)]
+    The power was off, and now both machines start again. Both signals are off, but maybe
+    there is still a part at the place. Write this in \texttt{Robot3\_Handshake.tla}:
+    \texttt{place \textbackslash in \{"empty", "part"\}} at the start. What does TLC find? What does the
+    conveyor have to check before it brings a part? Repair the spec.
+  \end{tryit}
+  \begin{tryit}[Exercise 5 --- your own machines]
+    Take two things that wait for each other: a lift and its door, a car and a charging station, a
+    washing machine and its water tap. Which signals do they need? Write the handshake, and
+    let TLC look for a deadlock.
+  \end{tryit}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{What you have learned in this course}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{The tools}
+    \begin{itemize}
+      \item[\textbf{0--1}] TLC tries \alert{all} possible stories
+      \item[\textbf{2--3}] PlusCal, operators, sets, functions
+      \item[\textbf{4}] small models with constants
+      \item[\textbf{5}] many processes at the same time
+      \item[\textbf{6}] ``never'' and ``at some point''
+    \end{itemize}
+    \column{0.48\textwidth}
+    \textbf{How to use them}
+    \begin{itemize}
+      \item[\textbf{7}] algorithms: check all small inputs
+      \item[\textbf{8}] data structures: what is valid?
+      \item[\textbf{9}] systems: first draw, then write
+      \item[\textbf{10}] rules: find the holes, and ask
+      \item[\textbf{11}] machines: from the spec to the test
+    \end{itemize}
+  \end{columns}
+  \vspace{0.6em}
+  \begin{keyidea}[If you remember only one thing]
+    Describe everything that \emph{can} happen. Say what must \emph{never} happen, and what must
+    happen \emph{at some point}. Then let the computer look for a story that you did not think of.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}{Where to go next}
+  \textbf{Start with something small from your own work.} For example:
+  \begin{itemize}
+    \item a request that is sent again when no answer comes
+    \item a job that two servers could start at the same time
+    \item a form that somebody has to approve
+  \end{itemize}
+  Half a page of PlusCal is enough for a first spec.
+
+  \medskip
+  \textbf{If you want to know more:}
+  \begin{itemize}
+    \item Appendix B: what PlusCal looks like in TLA+
+    \item Appendix C: how to check a server that answers many requests at the same time
+    \item Hillel Wayne: \emph{Practical TLA+} (book) and \texttt{learntla.com} (free)
+    \item Leslie Lamport, who invented TLA+: \emph{The TLA+ Video Course} (free)
+  \end{itemize}
+  \medskip
+  \textbf{Thank you, and have fun finding bugs!}
+\end{frame}
+
+\end{document}
