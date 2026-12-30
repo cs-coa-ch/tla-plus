@@ -218,6 +218,25 @@ CONSTANTS
   \end{keyidea}
 \end{frame}
 
+\begin{frame}[fragile]{A short refresher: \texttt{ASSUME}}
+  In lecture 4, we used \code{ASSUME} to reject silly \alert{constants}:
+\begin{lstlisting}[style=small]
+CONSTANT N
+ASSUME N >= 1       \* N = 0 in the .cfg file? TLC stops with an error.
+\end{lstlisting}
+  \begin{itemize}
+    \item After \code{ASSUME} comes something that is \code{TRUE} or \code{FALSE}.
+    \item TLC checks it \alert{once}, before it looks at any state.
+    \item So it cannot use variables: they do not have a value yet.
+  \end{itemize}
+  \medskip
+  But it can use our \alert{operators}! So we can also write a small test:
+\begin{lstlisting}[style=small]
+ASSUME Top(Push(<<1>>, 2)) = 2      \* push 2: is 2 on top?
+\end{lstlisting}
+  \small This tests one stack and one value. Next, we test \alert{all} small stacks and values.
+\end{frame}
+
 \begin{frame}[fragile]{Laws of a data structure --- checked with ASSUME}
   \specfile{Stack2\_Laws.tla}
 \begin{lstlisting}[style=small]
@@ -230,10 +249,10 @@ ASSUME \A st \in Stacks, x, y \in Values :
          Top(Pop(Push(Push(st, x), y))) = y
 \end{lstlisting}
   \begin{itemize}
-    \item Laws talk only about constants and operators --- no variables.
-    \item \code{ASSUME} (lecture 4) is checked by TLC \alert{before} model checking starts,
-          for \alert{every} stack and value.
-    \item The file still has a tiny algorithm (\code{Nothing: skip;}), so that there is a \code{Spec}.
+    \item TLC checks each law for \alert{every} stack in \code{Stacks} and every value in \code{Values}.
+    \item The laws need no algorithm. But our \code{.cfg} file says \code{SPECIFICATION Spec},
+          and the translator makes \code{Spec} from an algorithm.
+    \item So the file also has an algorithm that does nothing: its only step is \code{skip}.
   \end{itemize}
 \end{frame}
 
@@ -439,7 +458,7 @@ No error has been found.  (abridged)
   \end{columns}
 \end{frame}
 
-\begin{frame}[fragile]{Forgetting the capacity check}
+\begin{frame}[fragile]{Forgetting the capacity check (1/2)}
   \specfile{Queue3\_Overflow.tla}
 \begin{lstlisting}[style=small]
         await Len(sent) < N;            \* BUG: no capacity check
@@ -453,9 +472,48 @@ State 4: <Run>                q = <<"a", "a", "a">>  sent = <<"a", "a", "a">>
                                                              (abridged)
 \end{lstlisting}
   \begin{itemize}
-    \item Three submits in a row, the printer never gets a turn: 3 jobs, room for 2.
-    \item TLC may show other job names (e.g.\ \code{"b"}) --- the shape is the same.
-    \item \code{FIFO} still holds. Only the \alert{validity} of the queue is broken.
+    \item Users submit three jobs in a row. The printer has not printed any of them.
+    \item Now 3 jobs are waiting, but \code{Capacity = 2}: there is only room for 2.
+    \item All three jobs are called \code{"a"}: TLC just picks a name from \code{Jobs}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Forgetting the capacity check (2/2) --- what goes wrong?}
+  The printer has room for 2 waiting jobs:
+  \begin{center}
+  \begin{tikzpicture}[
+      slot/.style={draw=tlaGray, dashed, thick, minimum width=8mm, minimum height=7mm, inner sep=0pt},
+      job/.style={draw=tlaBlue, thick, fill=tlaBlue!10, minimum width=8mm, minimum height=7mm, inner sep=0pt, font=\ttfamily\small},
+      over/.style={job, draw=tlaRed, very thick, fill=tlaRed!15},
+      lab/.style={font=\small}]
+    \foreach \x in {0, 3.3, 6.6, 9.9} {
+      \node[slot] at (\x, 0) {};
+      \node[slot] at (\x+0.85, 0) {};
+    }
+    \node[job] at (3.3, 0) {"a"};
+    \node[job] at (6.6, 0) {"a"};  \node[job] at (7.45, 0) {"a"};
+    \node[job] at (9.9, 0) {"a"};  \node[job] at (10.75, 0) {"a"};
+    \node[over] at (11.75, 0) {"a"};
+    \node[lab] at (0.42, 0.7) {State 1};
+    \node[lab] at (3.72, 0.7) {State 2};
+    \node[lab] at (7.02, 0.7) {State 3};
+    \node[lab] at (10.32, 0.7) {State 4};
+    \node[lab] at (0.42, -0.7) {empty};
+    \node[lab] at (3.72, -0.7) {room for 1 more};
+    \node[lab] at (7.02, -0.7) {full};
+    \node[lab, text=tlaRed] at (11.0, -0.7) {no room for this one!};
+    \foreach \x in {1.5, 4.8, 8.1}
+      \draw[trans] (\x, 0) -- node[above, font=\scriptsize] {submit} (\x+1.15, 0);
+  \end{tikzpicture}
+  \end{center}
+  In state 3, the next user should wait until a job is printed. We forgot to say that.
+
+  \medskip
+  We check two invariants. Only one of them is violated:
+  \begin{itemize}
+    \item \code{TypeOK}: is there room for all waiting jobs? \textcolor{tlaRed}{\textbf{No}}, 3 jobs are waiting.
+    \item \code{FIFO}: are the jobs still in the right order? \textcolor{tlaGreen}{\textbf{Yes}}, no job is lost
+          or in the wrong place.
   \end{itemize}
 \end{frame}
 
@@ -906,19 +964,45 @@ No error has been found.
     \item A bug fix in \texttt{IsLinkedList} would have to be made three times.
     \item Lecture 4: put shared definitions into \alert{their own module}.
   \end{itemize}
-  \vspace{0.5em}
-  \begin{columns}[T]
-    \column{0.48\textwidth}
-    \textbf{\texttt{EXTENDS M}}
-    \begin{itemize}
-      \item copy everything from \texttt{M}
-      \item \texttt{M}'s constants become ours, same names
-    \end{itemize}
-    \column{0.48\textwidth}
-    \textbf{\texttt{INSTANCE M WITH C <- e}}
-    \begin{itemize}
-      \item like \texttt{EXTENDS}, but we say what each of \texttt{M}'s constants is
-    \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Two ways to use a module}
+  \begin{columns}[c]
+    \column{0.42\textwidth}
+\begin{lstlisting}[style=tiny]
+---- MODULE M ----
+EXTENDS Integers
+CONSTANT C
+Double == 2 * C
+====
+\end{lstlisting}
+    \column{0.54\textwidth}
+    This is our module \texttt{M}. It has a constant \texttt{C}, and \texttt{Double} is two times \texttt{C}.
+  \end{columns}
+  \begin{columns}[c]
+    \column{0.42\textwidth}
+\begin{lstlisting}[style=tiny]
+EXTENDS M
+\end{lstlisting}
+\begin{lstlisting}[style=tiny]
+\* in our .cfg file:
+CONSTANT C = 5
+\end{lstlisting}
+    \column{0.54\textwidth}
+    With \texttt{EXTENDS M}, we can use all the definitions of \texttt{M}. We give
+    \texttt{C} a value in our \texttt{.cfg} file.
+  \end{columns}
+  \begin{columns}[c]
+    \column{0.42\textwidth}
+\begin{lstlisting}[style=tiny]
+INSTANCE M WITH C <- 5
+\end{lstlisting}
+    \column{0.54\textwidth}
+    With \texttt{INSTANCE}, we can also use all the definitions of \texttt{M}. But we give
+    \texttt{C} its value right here, in our spec: everywhere in \texttt{M}, \texttt{C} is now 5.
+
+    \medskip
+    In both cases, \texttt{Double} is 10.
   \end{columns}
 \end{frame}
 
