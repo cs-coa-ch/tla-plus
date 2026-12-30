@@ -6,6 +6,31 @@
 \date{}
 \author{}
 
+% One step of insertion sort: \sortrow{y}{style/value,...}{what happens}
+% \ptr{y}{cell}{label}: arrow from below; \swap{y}{cell}: swap cell with its left neighbour
+\tikzset{
+  sortcell/.style={draw, thick, minimum size=6.5mm, inner sep=0pt, font=\ttfamily},
+  done/.style={fill=tlaGreen!20}, cur/.style={fill=tlaOrange!45}, todo/.style={fill=white},
+}
+\newcommand{\sortrow}[3]{%
+  \foreach \st/\v [count=\k] in {#2}
+    \node[sortcell, \st] at (0.95*\k, #1) {\v};
+  \node[anchor=west, font=\small] at (5.6, #1) {#3};
+}
+\newcommand{\ptr}[3]{%
+  \draw[-{Stealth[length=1.6mm]}, thick, tlaBlue] (0.95*#2, #1-0.68) -- (0.95*#2, #1-0.36);
+  \node[anchor=west, inner sep=1.5pt, font=\ttfamily\footnotesize, text=tlaBlue]
+    at (0.95*#2+0.03, #1-0.54) {#3};
+}
+\newcommand{\sortlegend}{{\footnotesize
+  \tikz[baseline=-0.6ex]\node[sortcell, cur, minimum size=3mm]{}; we move this one \enspace
+  \tikz[baseline=-0.6ex]\node[sortcell, done, minimum size=3mm]{}; already in order \enspace
+  \tikz[baseline=-0.6ex]\node[sortcell, todo, minimum size=3mm]{}; not looked at yet}}
+\newcommand{\swap}[2]{%
+  \draw[{Stealth[length=1.8mm]}-{Stealth[length=1.8mm]}, very thick, tlaRed]
+    (0.95*#2-0.95, #1+0.35) to[bend left=45] (0.95*#2, #1+0.35);
+}
+
 \begin{document}
 
 \maketitle
@@ -25,7 +50,7 @@
     \column{0.45\textwidth}
     \textbf{So far we modelled \emph{systems}:}
     \begin{itemize}
-      \item bank transfers, locks, philosophers
+      \item concert tickets, locks, philosophers
       \item many processes, many orderings
     \end{itemize}
     \vspace{0.5em}
@@ -95,23 +120,26 @@ IsMaxOf(m, s) ==
   \end{itemize}
 \end{frame}
 
-\begin{frame}{The pattern of today --- in three steps}
+\begin{frame}[fragile]{The pattern of today --- in three steps}
   \begin{center}
-  \begin{tikzpicture}[node distance=1.0cm,
-      box/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners,minimum height=14mm,
-                  text width=3.4cm,align=center,font=\small}]
-    \node[box] (a) {\textbf{(a) WHAT}\\ a pure operator\\ \footnotesize(the spec)};
-    \node[box, right=of a] (b) {\textbf{(b) HOW}\\ a PlusCal algorithm\\ \footnotesize(the implementation)};
-    \node[box, right=of b, draw=tlaGreen, fill=tlaGreen!8] (c) {\textbf{(c) CHECK}\\ run (b) on \alert{all} inputs;\\ at the end: result = (a)?};
+  \begin{tikzpicture}[node distance=0.7cm,
+      box/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners,minimum height=19mm,
+                  text width=3.75cm,align=center,font=\small}]
+    \node[box] (a) {\textbf{(a) WHAT}\\ What is a correct result?\\ \footnotesize an operator (the spec)};
+    \node[box, right=of a] (b) {\textbf{(b) HOW}\\ How do we compute it?\\ \footnotesize a PlusCal algorithm};
+    \node[box, right=of b, draw=tlaGreen, fill=tlaGreen!8] (c) {\textbf{(c) CHECK}\\ Is the result of (b)\\ correct according to (a)?\\ \footnotesize for \alert{all} inputs};
     \draw[trans] (a) -- (b); \draw[trans] (b) -- (c);
   \end{tikzpicture}
   \end{center}
-  \vspace{0.5em}
+  \textbf{Example:} the maximum of \code{<<3, 1, 4>>}
+  \begin{itemize}
+    \item[(a)] \code{IsMaxOf(m, s)} tells us if \code{m} is the maximum of \code{s}.
+    \item[(b)] The algorithm goes through the numbers, and stops with \code{result = 4}.
+    \item[(c)] We ask: \code{IsMaxOf(4, <<3, 1, 4>>)}? It is \code{TRUE}, so the result is correct. \yes
+  \end{itemize}
   \begin{keyidea}
-    Step (c) is where TLA+ beats a unit test: the input is a variable that starts in
-    \alert{every} possible value up to a size bound. TLC runs the algorithm for each one.
+    A unit test does (c) for a few inputs. TLC does it for \alert{every} input up to a certain size.
   \end{keyidea}
-  \small We will repeat these three steps for \alert{every} example today.
 \end{frame}
 
 % =====================================================================
@@ -845,7 +873,7 @@ Assertion failed                                         (abridged)
   \small Now the cheat is caught (on any non-empty input; TLC picks one of them).
 \end{frame}
 
-\begin{frame}[fragile]{(b) How: insertion sort}
+\begin{frame}[fragile]{(b) How: insertion sort (1/3)}
   \specfile{Sort3\_Insertion.tla}
   \begin{columns}[T]
     \column{0.68\textwidth}
@@ -878,6 +906,43 @@ end algorithm; *)
   \end{columns}
 \end{frame}
 
+\begin{frame}[fragile]{(b) How: insertion sort (2/3) --- step by step}
+  Let us sort \code{<<3, 4, 1, 2>>}: \hfill \sortlegend
+  \begin{center}
+  \begin{tikzpicture}
+    \sortrow{0}{done/3, cur/4, todo/1, todo/2}{Take the 4. Is $3 > 4$? No: the 4 stays.}
+    \ptr{0}{2}{i, j}
+    \sortrow{-1.6}{done/3, done/4, cur/1, todo/2}{Take the 1. Is $4 > 1$? Yes: \textcolor{tlaRed}{swap them}.}
+    \ptr{-1.6}{3}{i, j} \swap{-1.6}{3}
+    \sortrow{-3.2}{done/3, cur/1, done/4, todo/2}{Is $3 > 1$? Yes: \textcolor{tlaRed}{swap them}.}
+    \ptr{-3.2}{2}{j} \ptr{-3.2}{3}{i} \swap{-3.2}{2}
+    \sortrow{-4.7}{cur/1, done/3, done/4, todo/2}{Nothing left of the 1: it stays.}
+    \ptr{-4.7}{1}{j} \ptr{-4.7}{3}{i}
+  \end{tikzpicture}
+  \end{center}
+\end{frame}
+
+\begin{frame}[fragile]{(b) How: insertion sort (3/3) --- the last element}
+  Only the 2 is left: \hfill \sortlegend
+  \begin{center}
+  \begin{tikzpicture}
+    \sortrow{0}{done/1, done/3, done/4, cur/2}{Take the 2. Is $4 > 2$? Yes: \textcolor{tlaRed}{swap them}.}
+    \ptr{0}{4}{i, j} \swap{0}{4}
+    \sortrow{-1.35}{done/1, done/3, cur/2, done/4}{Is $3 > 2$? Yes: \textcolor{tlaRed}{swap them}.}
+    \ptr{-1.35}{3}{j} \ptr{-1.35}{4}{i} \swap{-1.35}{3}
+    \sortrow{-2.5}{done/1, cur/2, done/3, done/4}{Is $1 > 2$? No: the 2 stays.}
+    \ptr{-2.5}{2}{j} \ptr{-2.5}{4}{i}
+    \sortrow{-3.65}{done/1, done/2, done/3, done/4}{\code{i} is past the end: \code{out} is sorted.}
+    \ptr{-3.65}{5}{i}
+  \end{tikzpicture}
+  \end{center}
+  \vspace{-0.6em}\small
+  \begin{itemize}
+    \item \code{Outer} moves \code{i} to the right: one new element each time.
+    \item \code{Inner} moves \code{j} to the left, until the element is in its place.
+  \end{itemize}
+\end{frame}
+
 \begin{frame}[fragile]{Checking insertion sort}
   \begin{columns}[T]
     \column{0.45\textwidth}
@@ -901,9 +966,29 @@ Model checking completed. No error has been found.      (abridged)
     \item All $1 + 3 + 9 + 27 + 81 = 121$ sequences up to length 4, sorted and checked.
     \item Including the nasty ones: \code{<<>>}, \code{<<2, 2, 2>>}, \code{<<3, 2, 1>>}, \dots
   \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{A useful habit: look for the dumbest program}
+  Ask: ``\alert{What is the dumbest program that satisfies my spec?}''
+
+  \medskip
+  For sorting:
+  \begin{center}
+  \small
+  \renewcommand{\arraystretch}{1.35}
+  \begin{tabular}{lll}
+    \toprule
+    \textbf{My spec} & \textbf{The dumbest program} & \textbf{Does it sort?} \\
+    \midrule
+    \texttt{out} is sorted & \texttt{out := {<}{<}{>}{>}} & No: the spec is too weak. \\
+    \texttt{out} has the same elements as \texttt{input} & \texttt{out := input} & No: the spec is too weak. \\
+    both together & no cheat works & Yes: it has to sort. \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
   \begin{keyidea}
-    A useful habit: ask ``\alert{what is the dumbest program that satisfies my spec?}''
-    If that program is wrong, the spec is too weak.
+    If the dumbest program is wrong, but satisfies your spec, the spec is too weak.
+    Make it stronger, and ask again.
   \end{keyidea}
 \end{frame}
 
