@@ -1,0 +1,645 @@
+\documentclass[aspectratio=169,11pt]{beamer}
+\input{../common/preamble.tex}
+
+\title{Appendix B: From PlusCal to TLA+}
+\subtitle{TLA+ and PlusCal --- a gentle introduction for practitioners}
+\date{}
+\author{}
+
+\begin{document}
+
+\maketitle
+
+% ---------------------------------------------------------------------
+\begin{frame}{Where we are}
+  \begin{columns}[T]
+    \column{0.5\textwidth}
+    \textbf{What you already know}
+    \begin{itemize}
+      \item writing PlusCal: labels, \texttt{while}, \texttt{either}, \texttt{with}, \texttt{await}
+      \item processes and process sets, \texttt{self}
+      \item operators, \texttt{/\textbackslash}, \texttt{\textbackslash/}, \texttt{\textbackslash E}, \texttt{\textbackslash A}, \texttt{EXCEPT}
+      \item invariants, \texttt{<>}, \texttt{[]}, fairness
+    \end{itemize}
+    \column{0.5\textwidth}
+    \textbf{What we always skipped}
+    \begin{itemize}
+      \item the block between \texttt{\textbackslash* BEGIN TRANSLATION} and \texttt{\textbackslash* END TRANSLATION}
+      \item why the \texttt{.cfg} says \texttt{SPECIFICATION Spec}
+      \item where \texttt{pc} comes from
+    \end{itemize}
+    \vspace{0.5em}
+    \begin{keyidea}
+      PlusCal is a convenience. TLC only ever checks the \alert{TLA+} that the translator writes.
+    \end{keyidea}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Today's goals}
+  After this appendix you can
+  \begin{enumerate}
+    \item read the translation of a PlusCal algorithm line by line;
+    \item explain \texttt{VARIABLES}, \texttt{vars}, \texttt{Init}, actions, primed variables, \texttt{UNCHANGED};
+    \item explain \texttt{Next}, \texttt{Spec}, \texttt{Terminating} and the fairness conjuncts;
+    \item write a small spec \alert{directly} in TLA+, with an \texttt{INIT}/\texttt{NEXT} or \texttt{SPECIFICATION} model;
+    \item decide when raw TLA+ is nicer than PlusCal --- and when it is not.
+  \end{enumerate}
+  \vspace{0.5em}
+  \small All examples: \texttt{appendix-b-pluscal-to-tla/specs/}.
+\end{frame}
+
+% =====================================================================
+\section{The big picture}
+% =====================================================================
+
+\begin{frame}{Every TLA+ spec has the same four parts}
+  \begin{center}
+  \begin{tikzpicture}[node distance=5mm,
+      box/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners=2pt,font=\small,text width=27mm,minimum height=13mm,align=center}]
+    \node[box] (v) {\textbf{VARIABLES}\\what a state is made of};
+    \node[box, right=of v] (i) {\textbf{Init}\\what the first state may look like};
+    \node[box, right=of i] (n) {\textbf{Next}\\which steps are allowed};
+    \node[box, right=of n, draw=tlaGreen, fill=tlaGreen!8] (s) {\textbf{Spec}\\Init, then only Next steps};
+    \draw[trans] (v)--(i); \draw[trans] (i)--(n); \draw[trans] (n)--(s);
+  \end{tikzpicture}
+  \end{center}
+  \begin{itemize}
+    \item PlusCal \texttt{variables x = 0} $\to$ \texttt{VARIABLES x} \emph{and} a line \texttt{x = 0} in \texttt{Init}.
+    \item Every \alert{label} $\to$ one \textbf{action}: a formula describing one kind of step.
+    \item \texttt{Next} = ``any one of the actions''.
+  \end{itemize}
+  \begin{analogy}[A board game]
+    \texttt{VARIABLES}: the pieces. \texttt{Init}: the starting position. \texttt{Next}: the rules for one move.
+    \texttt{Spec}: ``a game = the starting position, then legal moves only''.
+  \end{analogy}
+\end{frame}
+
+% =====================================================================
+\section{The light switch, line by line}
+% =====================================================================
+
+\begin{frame}[fragile,shrink=7]{Our first spec, and its translation}
+  \begin{columns}[T]
+    \column{0.36\textwidth}
+    \specfile{LightSwitch.tla}
+\begin{lstlisting}[style=tiny]
+(*--algorithm light_switch
+variables
+  light = "off",
+  presses = 0;
+begin
+  Press:
+    while presses < 3 do
+      if light = "off" then
+        light := "on";
+      else
+        light := "off";
+      end if;
+      presses := presses + 1;
+    end while;
+end algorithm; *)
+\end{lstlisting}
+    \column{0.62\textwidth}
+    \specfile{LightSwitchRaw.tla}\ \ {\scriptsize (lightly formatted)}
+\begin{lstlisting}[style=tiny]
+VARIABLES light, presses, pc
+vars == << light, presses, pc >>
+Init == /\ light = "off"
+        /\ presses = 0
+        /\ pc = "Press"
+Press == /\ pc = "Press"
+         /\ IF presses < 3
+              THEN /\ IF light = "off"
+                         THEN light' = "on"
+                         ELSE light' = "off"
+                   /\ presses' = presses + 1
+                   /\ pc' = "Press"
+              ELSE /\ pc' = "Done"
+                   /\ UNCHANGED << light, presses >>
+Terminating == pc = "Done" /\ UNCHANGED vars
+Next == Press \/ Terminating
+Spec == Init /\ [][Next]_vars
+\end{lstlisting}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Part 1: \texttt{VARIABLES} and \texttt{vars}}
+\begin{lstlisting}
+VARIABLES light, presses, pc
+vars == << light, presses, pc >>
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{VARIABLES} declares the names. \alert{No values}, no types --- just names.
+    \item \code{pc} (``program counter'') is added by the translator.
+          It remembers which label runs next: \code{"Press"} or \code{"Done"}.
+    \item \code{vars} is an ordinary operator: the tuple of \emph{all} variables.
+          We need it for ``nothing changes'' (\code{UNCHANGED vars}) and in \code{Spec}.
+  \end{itemize}
+  \begin{keyidea}
+    In PlusCal, \emph{where you are} in the code is implicit. In TLA+ it is just another variable.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Part 2: \texttt{Init} is a formula, not a list of assignments}
+\begin{lstlisting}
+Init == /\ light = "off"
+        /\ presses = 0
+        /\ pc = "Press"
+\end{lstlisting}
+  \begin{itemize}
+    \item Read it as: ``a state is a possible \emph{first} state \alert{if} light is \code{"off"} and presses is 0 and \dots''
+    \item \code{=} is a \alert{comparison}, like everywhere in TLA+.
+    \item PlusCal \code{x \in 1..3} in \code{variables} becomes \code{x \in 1..3} in \code{Init}:
+          \emph{three} states satisfy it $\Rightarrow$ three initial states.
+  \end{itemize}
+  \begin{analogy}
+    \texttt{Init} is not a recipe (``set light to off''). It is a \emph{checklist} TLC holds against a state.
+  \end{analogy}
+\end{frame}
+
+\begin{frame}[fragile]{Part 3: one action per label}
+\begin{lstlisting}[style=tiny]
+Press == /\ pc = "Press"                 (@\color{tlaGray}\ $\leftarrow$ guard: only at label Press@)
+         /\ IF presses < 3               (@\color{tlaGray}\ $\leftarrow$ the while test@)
+              THEN /\ IF light = "off"
+                         THEN light' = "on"
+                         ELSE light' = "off"
+                   /\ presses' = presses + 1
+                   /\ pc' = "Press"      (@\color{tlaGray}\ $\leftarrow$ loop: back to the top@)
+              ELSE /\ pc' = "Done"       (@\color{tlaGray}\ $\leftarrow$ loop finished@)
+                   /\ UNCHANGED << light, presses >>
+\end{lstlisting}
+  \begin{itemize}
+    \item The label \code{Press} becomes the operator \code{Press}: \alert{everything} that happens in one step.
+    \item The \code{while} is \emph{not} a loop in TLA+. It is an \code{IF} plus ``\code{pc} goes back to \code{"Press"}''.
+          The loop happens because TLC takes the \code{Press} step again and again.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{Part 4: primed variables}
+  \code{light'} means ``the value of \code{light} in the \alert{next} state''.
+  \vspace{0.3em}
+  \begin{center}
+  \begin{tabular}{llc}
+    \toprule
+    current state & next state & is \texttt{presses' = presses + 1} true? \\
+    \midrule
+    \texttt{presses = 0} & \texttt{presses = 1} & \yes \\
+    \texttt{presses = 0} & \texttt{presses = 2} & \no \\
+    \texttt{presses = 2} & \texttt{presses = 3} & \yes \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item An action is a \alert{yes/no question about a pair of states}: ``is this a legal step?''
+    \item TLC turns it around: it \emph{computes} all next states for which the answer is yes.
+  \end{itemize}
+  \begin{keyidea}
+    PlusCal \code{x := e} $\Rightarrow$ TLA+ \code{x' = e}. One step = one formula over \emph{now} and \emph{next}.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Part 5: \texttt{UNCHANGED} --- say what does \emph{not} change}
+\begin{lstlisting}
+ELSE /\ pc' = "Done"
+     /\ UNCHANGED << light, presses >>
+        \* same as:  light' = light /\ presses' = presses
+\end{lstlisting}
+  \begin{itemize}
+    \item In a program, a variable you do not assign keeps its value. \alert{Not in TLA+!}
+    \item If an action says nothing about \code{light'}, then \emph{any} value of \code{light} is allowed next.
+    \item So every action must fix \alert{every} variable: assign it (\code{x' = ...}) or keep it (\code{UNCHANGED x}).
+  \end{itemize}
+  \begin{pitfall}[The most common raw-TLA+ mistake]
+    Forgetting a variable in an action. TLC usually tells you that the next state is not completely
+    specified, but the fix is always the same: add it to \texttt{UNCHANGED}.
+  \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{Part 6: \texttt{Next}, \texttt{Terminating} and \texttt{"Done"}}
+\begin{lstlisting}
+Terminating == pc = "Done" /\ UNCHANGED vars
+Next == Press \/ Terminating
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{Next} is a \alert{disjunction}: a legal step is a \code{Press} step \emph{or} a \code{Terminating} step.
+          With many labels: \code{Next == A \/ B \/ C \/ ...}
+    \item When the algorithm reaches \code{"Done"}, no label can run. Without \code{Terminating},
+          there would be no next state at all: TLC would report a \alert{deadlock}.
+    \item \code{Terminating} allows ``nothing changes'' steps forever once we are done.
+  \end{itemize}
+  \small Lecture 5's \texttt{CHECK\_DEADLOCK FALSE} is only needed when the algorithm gets stuck \emph{before} \texttt{"Done"}.
+\end{frame}
+
+\begin{frame}[fragile]{Part 7: \texttt{Spec == Init /\textbackslash\ [][Next]\_vars}}
+\begin{lstlisting}
+Spec == Init /\ [][Next]_vars
+\end{lstlisting}
+  Read it piece by piece:
+  \begin{center}
+  \begin{tabular}{ll}
+    \toprule
+    \texttt{Init}                   & the first state satisfies \texttt{Init} \\
+    \texttt{[Next]\_vars}            & this step is a \texttt{Next} step \emph{or} \texttt{vars} does not change (stuttering) \\
+    \texttt{[]}                     & \dots\ for \alert{every} step of the behaviour (``always'', lecture 6) \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \begin{itemize}
+    \item ``Stuttering allowed'' is why, without fairness, a spec may simply \emph{stop} (lecture 6).
+    \item The translator also defines \code{Termination == <>(pc = "Done")}: ``eventually done''.
+  \end{itemize}
+\end{frame}
+
+% =====================================================================
+\section{Two processes}
+% =====================================================================
+
+\begin{frame}[fragile]{A two-process example}
+  \specfile{TwoAdders.tla}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=small]
+(*--algorithm two_adders
+variables counter = 0;
+
+fair process adder \in {1, 2}
+variables tmp = 0;
+begin
+  Read:
+    tmp := counter;
+  Write:
+    counter := tmp + 1;
+end process;
+
+end algorithm; *)
+\end{lstlisting}
+    \column{0.5\textwidth}
+    \begin{itemize}
+      \item Two processes, ids \code{1} and \code{2}.
+      \item Each has its own \code{tmp}.
+      \item Each has its own position in the code.
+      \item It is \code{fair}.
+      \item (Yes, this is lecture 5's lost update: \code{counter} may end at 1.)
+    \end{itemize}
+    \begin{keyidea}
+      ``Each has its own'' becomes a \alert{function} indexed by the process id.
+    \end{keyidea}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{ProcSet}, and \texttt{pc} as a function}
+  \specfile{TwoAddersRaw.tla}
+\begin{lstlisting}
+VARIABLES counter, pc, tmp
+vars == << counter, pc, tmp >>
+ProcSet == {1, 2}
+
+Init == /\ counter = 0
+        /\ tmp = [self \in {1, 2} |-> 0]          \* one tmp per process
+        /\ pc = [self \in ProcSet |-> "Read"]     \* one pc per process
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{ProcSet}: the ids of \emph{all} processes.
+    \item \code{pc} is now a function: \code{pc[1]} is where process 1 is, \code{pc[2]} where process 2 is.
+    \item \code{tmp} (process-local) is a function too: \code{tmp[1]}, \code{tmp[2]}.
+  \end{itemize}
+  \small That is why TLC error traces show \texttt{pc = (1 :> "Write" @@ 2 :> "Read")}.
+\end{frame}
+
+\begin{frame}[fragile]{Actions with a parameter: \texttt{self}}
+\begin{lstlisting}[style=small]
+Read(self) == /\ pc[self] = "Read"
+              /\ tmp' = [tmp EXCEPT ![self] = counter]
+              /\ pc' = [pc EXCEPT ![self] = "Write"]
+              /\ UNCHANGED counter
+
+Write(self) == /\ pc[self] = "Write"
+               /\ counter' = tmp[self] + 1
+               /\ pc' = [pc EXCEPT ![self] = "Done"]
+               /\ UNCHANGED tmp
+
+adder(self) == Read(self) \/ Write(self)
+\end{lstlisting}
+  \begin{itemize}
+    \item \code{self} is simply a \alert{parameter}: \code{Read(1)} is ``process 1 reads''.
+    \item \code{EXCEPT ![self]} changes only \emph{this} process's entry (lecture 3).
+    \item \code{adder(self)}: one step of process \code{self}, at whichever label it is.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{Next} for processes: ``some process takes a step''}
+\begin{lstlisting}
+Terminating == /\ \A self \in ProcSet : pc[self] = "Done"
+               /\ UNCHANGED vars
+Next == (\E self \in {1, 2} : adder(self))
+        \/ Terminating
+\end{lstlisting}
+  \begin{itemize}
+    \item \code|\E self \in {1, 2} : adder(self)|: there is \alert{some} process that takes a step.
+          This one line is where all the \emph{interleavings} come from!
+    \item \code{Terminating}: only when \code{\A} processes are done.
+    \item With several kinds of processes: \code{Next == reducer \/ (\E self \in Workers : worker(self)) \/ ...}
+  \end{itemize}
+  \begin{keyidea}
+    Concurrency in TLA+ is just ``\texttt{\textbackslash E} some process, one step at a time''.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{Fairness conjuncts}
+\begin{lstlisting}
+Spec == /\ Init /\ [][Next]_vars
+        /\ \A self \in {1, 2} : WF_vars(adder(self))     \* "fair process"
+\end{lstlisting}
+  \begin{center}
+  \small
+  \begin{tabular}{ll}
+    \toprule
+    PlusCal & extra conjunct in \texttt{Spec} \\
+    \midrule
+    \texttt{process p \textbackslash in S}       & (none) \\
+    \texttt{fair process p \textbackslash in S}  & \texttt{\textbackslash A self \textbackslash in S : WF\_vars(p(self))} \\
+    \texttt{fair+ process p \textbackslash in S} & \texttt{\textbackslash A self \textbackslash in S : SF\_vars(p(self))} \\
+    \texttt{--fair algorithm} (no processes)      & \texttt{WF\_vars(Next)} \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \texttt{WF\_vars(A)} (weak fairness): if \texttt{A} \emph{stays} possible, it eventually happens ---
+  and it must really change \texttt{vars}.
+  \texttt{SF} (strong): even if it is only possible \emph{again and again}.
+\end{frame}
+
+\begin{frame}[fragile]{Cheat sheet: PlusCal $\to$ TLA+}
+  \small
+  \begin{center}
+  \begin{tabular}{ll}
+    \toprule
+    PlusCal & TLA+ (inside the action) \\
+    \midrule
+    \texttt{x := e}                          & \texttt{x' = e} \\
+    variable not assigned in this step     & \texttt{UNCHANGED x} \\
+    label \texttt{L:}                        & operator \texttt{L} (or \texttt{L(self)}) with guard \texttt{pc = "L"} \\
+    \texttt{await P}                         & conjunct \texttt{P} (the step is impossible unless \texttt{P}) \\
+    \texttt{if/else}, \texttt{while}           & \texttt{IF P THEN ... ELSE ...} (+ \texttt{pc'} back to the label) \\
+    \texttt{either A or B}                   & \texttt{A \textbackslash{}/ B} \\
+    \texttt{with x \textbackslash{}in S do ...}             & \texttt{\textbackslash{}E x \textbackslash{}in S : ...} \\
+    \texttt{goto L}                          & \texttt{pc' = "L"} \\
+    \texttt{assert P}                        & \texttt{Assert(P, "Failure of assertion ...")} (from \texttt{TLC}) \\
+    \texttt{macro}                           & copied in place (no operator of its own) \\
+    \texttt{define ... end define}           & copied as ordinary operators \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  \vspace{-0.3em}\faKeyboard\ Translate \texttt{TwoAdders.tla} yourself and compare with \texttt{TwoAddersRaw.tla}.
+\end{frame}
+
+% =====================================================================
+\section{Writing raw TLA+}
+% =====================================================================
+
+\begin{frame}[fragile]{The smallest raw spec: a counter}
+  \specfile{Counter.tla}
+  \begin{columns}[T]
+    \column{0.52\textwidth}
+\begin{lstlisting}
+---- MODULE Counter ----
+EXTENDS Integers
+VARIABLE x
+
+Init  == x = 0
+Inc   == x < 3 /\ x' = x + 1
+Reset == x = 3 /\ x' = 0
+Next  == Inc \/ Reset
+
+TypeOK == x \in 0..3
+====
+\end{lstlisting}
+    \column{0.45\textwidth}
+\begin{lstlisting}[style=cfg]
+INIT Init
+NEXT Next
+INVARIANT TypeOK
+\end{lstlisting}
+    \begin{itemize}
+      \item No \code{pc}, no labels, no translation.
+      \item \code{INIT}/\code{NEXT} instead of \code{SPECIFICATION}: fine when there is no fairness.
+      \item States: $x = 0, 1, 2, 3$, then back to 0.
+    \end{itemize}
+  \end{columns}
+  \small Each action = \alert{guard} (\texttt{x < 3}) \texttt{/\textbackslash} \alert{effect} (\texttt{x' = x + 1}).
+\end{frame}
+
+\begin{frame}[fragile]{No ``Done'' in raw TLA+}
+  \specfile{CounterStops.tla}
+\begin{lstlisting}
+Init == x = 0
+Next == x < 3 /\ x' = x + 1
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: Deadlock reached.
+State 1: <Initial predicate>  x = 0
+...
+State 4: <Next ...>           x = 3                     (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item At \code{x = 3} no step is possible. The translator would have added \code{Terminating};
+          here \alert{we} decide what should happen.
+    \item Options: \code{CHECK_DEADLOCK FALSE} in the \texttt{.cfg} (``stopping is fine''),
+          or add your own \code{Done == x = 3 /\ UNCHANGED x} to \code{Next}.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{A traffic light, with fairness}
+  \specfile{TrafficLight.tla}
+  \begin{columns}[T]
+    \column{0.62\textwidth}
+\begin{lstlisting}[style=tiny]
+VARIABLE color
+
+Init     == color = "red"
+ToGreen  == color = "red"    /\ color' = "green"
+ToYellow == color = "green"  /\ color' = "yellow"
+ToRed    == color = "yellow" /\ color' = "red"
+Next     == ToGreen \/ ToYellow \/ ToRed
+
+Spec == Init /\ [][Next]_color /\ WF_color(Next)
+
+EventuallyGreen == []<>(color = "green")
+\end{lstlisting}
+    \column{0.35\textwidth}
+\begin{lstlisting}[style=cfg,basicstyle=\ttfamily\footnotesize]
+SPECIFICATION Spec
+INVARIANT TypeOK
+PROPERTY EventuallyGreen
+\end{lstlisting}
+    \begin{itemize}
+      \item With fairness we need \code{SPECIFICATION}: the fairness is part of the formula \code{Spec}.
+      \item \code{_color}: only one variable, no need for a \code{vars} tuple.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Forgetting the fairness conjunct}
+  \specfile{TrafficLightUnfair.tla}
+\begin{lstlisting}
+Spec == Init /\ [][Next]_color             \* no WF_color(Next)
+\end{lstlisting}
+\begin{lstlisting}[style=tlc]
+Error: Temporal properties were violated.
+State 1: <Initial predicate>  color = "red"
+State 2: Stuttering                                       (abridged)
+\end{lstlisting}
+  \begin{itemize}
+    \item Exactly the same effect as forgetting \code{fair} in PlusCal (lecture 6).
+    \item In raw TLA+ you \alert{see} the assumption: it is a conjunct you wrote yourself.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The same light in PlusCal}
+  \begin{columns}[T]
+    \column{0.45\textwidth}
+    \specfile{TrafficLightPlusCal.tla}
+\begin{lstlisting}[style=tiny]
+(*--fair algorithm traffic_light
+variables color = "red";
+begin
+  Cycle:
+    while TRUE do
+      if color = "red" then
+        color := "green";
+      elsif color = "green" then
+        color := "yellow";
+      else
+        color := "red";
+      end if;
+    end while;
+end algorithm; *)
+\end{lstlisting}
+    \column{0.52\textwidth}
+    \begin{itemize}
+      \item Works, and TLC says the same: no error.
+      \item But: a \code{while TRUE} loop, a label \code{Cycle}, and a \code{pc} that is
+            \alert{always} \code{"Cycle"} --- pure noise.
+      \item The raw version has three named transitions: \code{ToGreen}, \code{ToYellow}, \code{ToRed}.
+            Error traces show \emph{those} names.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{A state machine: the door}
+  \specfile{Door.tla}
+\begin{lstlisting}[style=small]
+VARIABLES open, locked
+vars == << open, locked >>
+Init   == open = FALSE /\ locked = FALSE
+Open   == ~open /\ ~locked /\ open' = TRUE    /\ UNCHANGED locked
+Close  == open             /\ open' = FALSE   /\ UNCHANGED locked
+Lock   == ~open /\ ~locked /\ locked' = TRUE  /\ UNCHANGED open
+Unlock == locked           /\ locked' = FALSE /\ UNCHANGED open
+Next   == Open \/ Close \/ Lock \/ Unlock
+Spec   == Init /\ [][Next]_vars
+NeverOpenAndLocked == ~(open /\ locked)
+\end{lstlisting}
+  \begin{itemize}
+    \item One line per transition: it reads like the state diagram of lecture 9.
+    \item Every action: \alert{when} can it happen (guard) and \alert{what} changes (primes + \code{UNCHANGED}).
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The same door in PlusCal}
+  \begin{columns}[T]
+    \column{0.55\textwidth}
+    \specfile{DoorPlusCal.tla}
+\begin{lstlisting}[style=tiny]
+Loop:
+  while TRUE do
+    either    \* open
+      await ~open /\ ~locked; open := TRUE;
+    or        \* close
+      await open; open := FALSE;
+    or        \* lock
+      await ~open /\ ~locked; locked := TRUE;
+    or        \* unlock
+      await locked; locked := FALSE;
+    end either;
+  end while;
+\end{lstlisting}
+    \column{0.42\textwidth}
+    \begin{itemize}
+      \item Same behaviours, same invariant: TLC reports no error for both.
+      \item But the PlusCal version needs a loop, a label and \code{either} just to say
+            ``any of these may happen next''.
+      \item The transitions have no names; in an error trace every step is called \code{Loop}.
+    \end{itemize}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{When is raw TLA+ nicer? When is PlusCal?}
+  \small
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{Raw TLA+ is nicer for \dots}
+    \begin{itemize}
+      \item \alert{state machines}: ``any of these events may happen at any time''
+      \item systems without a natural ``program order'' (protocols, environments)
+      \item small specs where \texttt{pc} is just noise
+      \item seeing every assumption (fairness!) written out
+    \end{itemize}
+    \column{0.48\textwidth}
+    \textbf{PlusCal is nicer for \dots}
+    \begin{itemize}
+      \item \alert{algorithms}: sequences of steps, loops, \texttt{if}s
+      \item processes with local control flow (``first read, then write'')
+      \item many labels: the translator writes all the \texttt{pc} and \texttt{UNCHANGED} bookkeeping
+    \end{itemize}
+  \end{columns}
+  \begin{keyidea}
+    Invariants, properties and \texttt{define} blocks are \emph{always} raw TLA+: you already write it.
+  \end{keyidea}
+\end{frame}
+
+% ---------------------------------------------------------------------
+\begin{frame}{Recap}
+  \begin{recap}
+    \begin{itemize}
+      \item A spec = \texttt{VARIABLES} + \texttt{Init} + \texttt{Next} + \texttt{Spec == Init /\textbackslash\ [][Next]\_vars} (+ fairness).
+      \item Each label becomes an \textbf{action}: guard on \texttt{pc}, primed variables for the next state.
+      \item \texttt{x'} = value in the next state; every variable must be primed or \texttt{UNCHANGED}.
+      \item Process sets: \texttt{pc} and local variables become functions; actions take \texttt{self};
+            \texttt{Next} uses \texttt{\textbackslash E self}.
+      \item \texttt{Terminating} lets a finished algorithm stutter instead of deadlocking.
+            \texttt{fair} $\to$ \texttt{WF\_vars(\dots)}; \texttt{fair+} $\to$ \texttt{SF\_vars(\dots)}.
+      \item Raw TLA+ shines for state machines; PlusCal for step-by-step algorithms.
+    \end{itemize}
+  \end{recap}
+\end{frame}
+
+\begin{frame}{Exercises (1/2)}
+  \begin{tryit}[Exercise 1 --- forget a variable (easy)]
+    In \texttt{LightSwitchRaw.tla}, delete \texttt{presses} from the \texttt{UNCHANGED} in the \texttt{ELSE}
+    branch. Run TLC. What does it complain about? Why?
+  \end{tryit}
+  \begin{tryit}[Exercise 2 --- a counter that may also stay (easy)]
+    In \texttt{CounterStops.tla}, make TLC pass \emph{without} \texttt{CHECK\_DEADLOCK FALSE},
+    by adding an action \texttt{Done} to \texttt{Next}.
+  \end{tryit}
+  \begin{tryit}[Exercise 3 --- three adders (medium)]
+    Change \texttt{TwoAddersRaw.tla} to three processes \texttt{\{1, 2, 3\}}. Which lines must change?
+    Check your answer by changing \texttt{TwoAdders.tla} too and comparing the translation.
+  \end{tryit}
+\end{frame}
+
+\begin{frame}{Exercises (2/2)}
+  \begin{tryit}[Exercise 4 --- a blinking light (medium)]
+    Add an action \texttt{Break == color' = "blinking"} to \texttt{TrafficLight.tla} (possible from any colour,
+    never repaired). Fix \texttt{TypeOK}. Does \texttt{EventuallyGreen} still hold? What if you only make
+    \texttt{ToGreen \textbackslash/ ToYellow \textbackslash/ ToRed} fair instead of \texttt{Next}?
+  \end{tryit}
+  \begin{tryit}[Exercise 5 --- a door with a key (harder)]
+    Extend \texttt{Door.tla}: a variable \texttt{hasKey}, actions \texttt{TakeKey}/\texttt{LeaveKey},
+    and \texttt{Lock}/\texttt{Unlock} only when \texttt{hasKey}. Write the invariant ``a locked door is never open''
+    and check it. Which version (raw or PlusCal) was easier to extend?
+  \end{tryit}
+\end{frame}
+
+\end{document}

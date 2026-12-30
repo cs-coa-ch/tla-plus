@@ -66,9 +66,9 @@
     \end{enumerate}
     \textbf{Appendices}
     \begin{itemize}
-      \item[A] Just enough math
-      \item[B] Writing your own helper module
-      \item[C] From PlusCal to TLA+
+      \item[A] Writing your own helper module
+      \item[B] From PlusCal to TLA+
+      \item[C] Linearizability: many requests at once
     \end{itemize}
   \end{columns}
 \end{frame}
@@ -709,7 +709,7 @@ Spec == Init /\ [][Next]_vars
 \* END TRANSLATION
 \end{lstlisting}
   \small\faKey\ You do \alert{not} need to read this yet. Just notice: the result is called \texttt{Spec}.
-  Appendix~C explains it line by line.
+  Appendix~B explains it line by line.
 \end{frame}
 
 \begin{frame}[fragile]{Telling TLC what to check: the model}

@@ -516,7 +516,7 @@ InvoiceRule(paid, hasInvoice) == paid => hasInvoice
     \begin{itemize}\small
       \item The rule is only \alert{broken} by a paid order without invoice.
       \item An unpaid order cannot break it --- whether it has an invoice or not.
-      \item This is called \emph{vacuous truth} (more in Appendix A).
+      \item This is called \emph{vacuous truth}.
     \end{itemize}
   \end{columns}
   \begin{keyidea}
@@ -579,26 +579,71 @@ HasNegative(S) == \E x \in S : x < 0     \* any(x < 0 for x in S)
   \small
   \code!HasNegative({1, -2}) = TRUE!,\qquad \code!HasNegative({}) = FALSE! (nothing found)
   \normalsize
-  \begin{columns}[T]
-    \column{0.5\textwidth}
-    \textbf{Negation rules}
-\begin{lstlisting}[style=small]
-~(\A x \in S : P)  <=>  \E x \in S : ~P
-~(\E x \in S : P)  <=>  \A x \in S : ~P
-\end{lstlisting}
-    \small ``Not all tests passed'' = ``some test failed''.
-    \column{0.47\textwidth}
-    \textbf{Several variables}
+
+  \medskip
+  You can also use several variables at once. This is like two loops, one inside the other:
 \begin{lstlisting}[style=small]
 \A x, y \in S : ...
 \E x \in S, y \in T : ...
 \end{lstlisting}
-    \small = two nested loops.
-  \end{columns}
   \begin{pitfall}
     The body of \texttt{\textbackslash A} / \texttt{\textbackslash E} extends \alert{as far right as possible}.
     Put parentheses around a quantifier inside a larger expression.
   \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{The order matters: ``for all, there is'' or ``there is, for all''?}
+  Lia and Tom want ice cream. These two sentences look almost the same:
+  \begin{center}
+  \begin{tikzpicture}[
+      kid/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners=2pt,minimum width=1.3cm,minimum height=7mm,font=\small},
+      ice/.style={draw=tlaOrange,fill=tlaOrange!12,rounded corners=2pt,minimum width=1.9cm,minimum height=7mm,font=\small},
+      head/.style={font=\small\bfseries,align=center}]
+    \node[head] at (1.7,1.5) {Every child likes \emph{some} flavour};
+    \node[kid] (l1) at (0,0.65) {Lia};   \node[ice] (v1) at (3.4,0.65) {vanilla};
+    \node[kid] (t1) at (0,-0.3) {Tom};   \node[ice] (c1) at (3.4,-0.3) {chocolate};
+    \draw[trans] (l1) -- (v1); \draw[trans] (t1) -- (c1);
+    \node[head] at (9.1,1.5) {There is \emph{one} flavour that every child likes};
+    \node[kid] (l2) at (7.4,0.65) {Lia}; \node[ice] (v2) at (10.8,0.65) {vanilla};
+    \node[kid] (t2) at (7.4,-0.3) {Tom}; \node[ice] (c2) at (10.8,-0.3) {chocolate};
+    \draw[trans] (l2) -- (v2); \draw[trans] (t2) -- (v2);
+  \end{tikzpicture}
+  \end{center}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+\begin{lstlisting}[style=small]
+\A k \in Kids :
+  \E f \in Flavours : Likes[k][f]
+\end{lstlisting}
+    \small Each child can like a \alert{different} one.
+    \column{0.48\textwidth}
+\begin{lstlisting}[style=small]
+\E f \in Flavours :
+  \A k \in Kids : Likes[k][f]
+\end{lstlisting}
+    \small It must be \alert{the same} one for all.
+  \end{columns}
+  \medskip
+  If you buy only \emph{one} big box of ice cream, you need the sentence on the right.
+\end{frame}
+
+\begin{frame}[fragile]{How do we say ``not all''?}
+  We run three tests:\quad
+  test 1 \yes\qquad test 2 {\color{tlaRed}\textbf{failed}}\qquad test 3 \yes
+
+  \medskip
+  ``\emph{Not all tests passed}'' means that \alert{at least one} test failed. The others may be fine.
+\begin{lstlisting}[style=small]
+~(\A t \in Tests : Passed[t])    is the same as    \E t \in Tests : ~Passed[t]
+\end{lstlisting}
+  And the other way round: ``\emph{there is no failed test}'' means that all tests passed.
+\begin{lstlisting}[style=small]
+~(\E t \in Tests : ~Passed[t])   is the same as    \A t \in Tests : Passed[t]
+\end{lstlisting}
+  \begin{keyidea}[Why do we care?]
+    An invariant often says: ``for \emph{all} \dots''. To break it, \alert{one} bad example is enough.
+    This is what TLC looks for, and what it shows you.
+  \end{keyidea}
 \end{frame}
 
 \begin{frame}[fragile]{Practical: is it sorted? is it prime?}
