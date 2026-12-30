@@ -7,8 +7,8 @@ rarely hit: lost updates, deadlocks, and requests that never get an answer.
 
 The slides are for programmers who are new to formal methods. The first
 lectures cover the languages, the middle ones concurrency and temporal logic,
-and the last ones apply it all to algorithms, data structures, state machines,
-business rules and MapReduce. The appendices cover the math, a helper module,
+and the last ones apply it all to algorithms, data structures, state machines
+and business rules. The appendices cover the math, a helper module,
 how PlusCal is translated to TLA+, and linearizability.
 
 The chapter structure follows *Practical TLA+* (Hillel Wayne, Apress 2018), but
@@ -28,7 +28,6 @@ many small everyday examples, and every example as a runnable spec.**
 - [Lecture 8: Data Structures](https://cs-coa-ch.github.io/tla-plus/tla-plus-08-data-structures.pdf)
 - [Lecture 9: State Machines](https://cs-coa-ch.github.io/tla-plus/tla-plus-09-state-machines.pdf)
 - [Lecture 10: Business Logic](https://cs-coa-ch.github.io/tla-plus/tla-plus-10-business-logic.pdf)
-- [Lecture 11: MapReduce](https://cs-coa-ch.github.io/tla-plus/tla-plus-11-mapreduce.pdf)
 - [Appendix A: Just Enough Math](https://cs-coa-ch.github.io/tla-plus/tla-plus-appendix-a-math.pdf)
 - [Appendix B: Writing Your Own Helper Module](https://cs-coa-ch.github.io/tla-plus/tla-plus-appendix-b-helper-module.pdf)
 - [Appendix C: From PlusCal to TLA+](https://cs-coa-ch.github.io/tla-plus/tla-plus-appendix-c-pluscal-to-tla.pdf)
@@ -91,7 +90,6 @@ concepts are introduced in the listed order.
 | `08-data-structures` | 8 Data Structures | specifying a structure as a set of all valid values; validity predicates; generating all instances; putting a structure into a reusable module | stack, queue, bounded queue, linked lists & cycle detection, binary search tree property |
 | `09-state-machines` | 9 State Machines | modelling a system as a state machine; one action per transition; `either` over transitions; guards; abstract vs detailed machine (refinement taster) | door with lock, vending machine, order life cycle, simple client/server handshake |
 | `10-business-logic` | 10 Business Logic | turning requirements into invariants and liveness properties; finding contradictions/gaps in requirements; adding features one at a time and re-checking | a family with wishes: asking a parent, changing a wish, asking both parents, a jar with money |
-| `11-mapreduce` | 11 MapReduce | building a larger spec incrementally; workers, reducer, assignment; failures and recovery; checking safety and liveness together; managing state space | MapReduce-style summation with worker failures |
 | `appendix-a-math` | Appendix A | propositional logic, truth tables, sets, predicate logic, functions — as reference for lecture 3 | |
 | `appendix-b-helper-module` | Appendix B (PT module) | building your own utility module (`Max`, `Min`, `SumSeq`, `Range`, `Count`, ...) instead of using the book's `PT` | |
 | `appendix-c-pluscal-to-tla` | Appendix C | how PlusCal is translated: `VARIABLES`, `Init`, actions, primed variables, `UNCHANGED`, `pc`, `Next`, `Spec`, `vars`, fairness; writing raw TLA+ | |
