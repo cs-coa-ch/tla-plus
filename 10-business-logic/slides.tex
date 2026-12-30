@@ -1,5 +1,6 @@
 \documentclass[aspectratio=169,11pt]{beamer}
 \input{../common/preamble.tex}
+\usepackage{colortbl}  % \cellcolor
 
 \title{Lecture 10: Business Logic}
 \subtitle{TLA+ and PlusCal --- a gentle introduction for practitioners}
@@ -10,15 +11,30 @@
 \newtcolorbox{requirement}[1][Requirements]{lecbox,colback=white,
   colframe=tlaBlue!60!black,coltitle=white,title={\faClipboardList\ #1}}
 % Dialogue with the customer
-\newcommand{\cust}{\textbf{\color{tlaOrange}\faUserTie\ Librarian:}~}
+\newcommand{\mum}{\textbf{\color{tlaOrange}\faFemale\ Mum:}~}
+\newcommand{\dad}{\textbf{\color{tlaOrange}\faMale\ Dad:}~}
 \newcommand{\you}{\textbf{\color{tlaBlue}\faUser\ You:}~}
 % Amended text inside a requirement
 \newcommand{\amend}[1]{{\color{tlaGreen}\textbf{#1}}}
 
+% Code which has to fit next to an explanation
+\lstdefinestyle{mini}{basicstyle=\ttfamily\fontsize{7}{8.3}\selectfont}
+
 \tikzset{
-  story/.style={snap,font=\scriptsize,align=center,text width=2.3cm,minimum height=1.1cm},
+  story/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners=2pt,inner sep=3pt,
+    font=\small,align=flush center,text width=2.25cm,minimum height=1.35cm},
   badstory/.style={story,draw=tlaRed,fill=tlaRed!8},
 }
+% A story as a row of boxes: \stories{style/text, style/text, ...}
+\newcommand{\stories}[1]{%
+  \begin{center}
+  \begin{tikzpicture}[x=2.85cm]
+    \foreach [count=\i, remember=\i as \last (initially 0)] \st/\txt in {#1} {
+      \node[\st] (n\i) at (\i,0) {\txt};
+      \ifnum\last>0 \draw[trans] (n\last) -- (n\i); \fi
+    }
+  \end{tikzpicture}
+  \end{center}}
 
 \begin{document}
 
@@ -31,730 +47,720 @@
     \textbf{You already know}
     \begin{itemize}
       \item processes, \texttt{either}, \texttt{with}, \texttt{await} (L2, L5)
-      \item sets, functions, sequences, \texttt{define} (L2--L3)
-      \item model values, \texttt{CONSTANTS} (L4)
+      \item functions, sets, \texttt{define} (L3)
+      \item constants and small models (L4)
       \item invariants, \texttt{\textasciitilde>}, \texttt{fair process} (L6)
-      \item the state machine recipe (L9)
+      \item state machines (L9)
     \end{itemize}
     \column{0.5\textwidth}
     \textbf{Today}
     \begin{itemize}
       \item no new TLA+ syntax
-      \item a new \alert{way of working}: from written requirements
-            to a spec --- and back to the customer
+      \item a new \alert{way of working}: we start with rules written in plain English,
+            and we find the holes in them
     \end{itemize}
     \begin{keyidea}
-      Today the bugs are not in code. They are in the \alert{requirements}.
+      Today, the bugs are not in the code. They are in the \alert{rules}.
     \end{keyidea}
   \end{columns}
 \end{frame}
 
 \begin{frame}{Today's goals}
   \begin{enumerate}
-    \item Turn a written requirement into \alert{invariants} and \alert{liveness properties}.
-    \item Model one feature at a time, \alert{re-check everything} after each feature.
-    \item Read an error trace as a \alert{question to the customer}.
-    \item Amend the requirement, not just the code.
-    \item Running example: a town library --- checkout, holds, expiry, limits.
+    \item Turn a written rule into \alert{invariants} and \alert{liveness properties}.
+    \item Add one feature at a time, and \alert{check everything again} each time.
+    \item Read an error from TLC as a \alert{question} to the people who made the rules.
+    \item Repair the \alert{rule}, not only the code.
   \end{enumerate}
   \vspace{0.5em}
-  \begin{keyidea}
-    The main output of modelling business logic is not a spec.
-    It is a list of \alert{better questions} for the people who own the rules.
-  \end{keyidea}
+  Our example comes from everyday life: a \alert{family} with two children, two parents and
+  a jar with money.
 \end{frame}
 
 % =====================================================================
 \section{What is business logic?}
 % =====================================================================
 
-\begin{frame}{Business logic = rules about people, money and things}
+\begin{frame}{Business logic = the rules of the game}
+  Every program follows rules that somebody else made. We call these rules \alert{business logic}:
   \begin{center}
   \begin{tabular}{ll}
     \toprule
-    Domain & A typical rule \\
+    Where? & A typical rule \\
     \midrule
-    Library   & ``A person may borrow at most 10 books.'' \\
-    Bank      & ``An account may be overdrawn by at most 500 CHF.'' \\
-    Airline   & ``A seat is sold at most once; overbooking up to 5\,\%.'' \\
-    Insurance & ``A claim is paid only after it was approved.'' \\
-    Webshop   & ``A voucher can be used once per customer.'' \\
+    Swimming pool & ``Children under 8 only with an adult.'' \\
+    Supermarket   & ``Every third yoghurt is free.'' \\
+    Bus           & ``A ticket is valid for one hour.'' \\
+    Webshop       & ``Each customer can use a voucher once.'' \\
+    Family        & ``Ask Mum or Dad before you buy something.'' \\
     \bottomrule
   \end{tabular}
   \end{center}
   \begin{itemize}
     \item Each rule looks simple on its own.
-    \item Bugs appear where rules \alert{interact}, or where a situation was \alert{never thought of}.
+    \item The trouble starts when two rules \alert{meet}, or when nobody thought of a situation.
   \end{itemize}
 \end{frame}
 
-\begin{frame}{The method}
+\begin{frame}{How we work today}
   \begin{center}
-  \begin{tikzpicture}[node distance=6mm and 9mm,
-      box/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners,minimum height=9mm,
-        text width=2.3cm,align=center,font=\small}]
-    \node[box] (r) {written\\requirement};
-    \node[box, right=of r] (m) {model the\\feature};
-    \node[box, right=of m] (p) {invariants +\\liveness};
-    \node[box, right=of p] (t) {run TLC};
-    \node[box, below=of t, draw=tlaOrange, fill=tlaOrange!8] (q) {error trace =\\a question};
-    \node[box, left=of q, draw=tlaOrange, fill=tlaOrange!8] (c) {ask the\\customer};
-    \node[box, left=of c, draw=tlaGreen, fill=tlaGreen!8] (a) {amend the\\requirement};
-    \draw[trans] (r) -- (m); \draw[trans] (m) -- (p); \draw[trans] (p) -- (t);
-    \draw[trans] (t) -- (q); \draw[trans] (q) -- (c); \draw[trans] (c) -- (a);
-    \draw[trans] (a) -| (r);
-    \node[above=1mm of t, font=\scriptsize] {no error? $\Rightarrow$ next feature};
+  \begin{tikzpicture}[node distance=9mm and 9mm,
+      box/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners,minimum height=11mm,
+        text width=2.5cm,align=center,font=\small}]
+    \node[box] (r) {read the rule};
+    \node[box, right=of r] (m) {write the spec, \emph{exactly} like the rule};
+    \node[box, right=of m] (t) {run TLC};
+    \node[box, right=of t, draw=tlaGreen, fill=tlaGreen!8] (n) {next feature};
+    \node[box, below=of t, draw=tlaOrange, fill=tlaOrange!8] (q) {tell the error as a story, and ask};
+    \node[box, below=of r, draw=tlaOrange, fill=tlaOrange!8] (a) {repair the rule};
+    \draw[trans] (r) -- (m); \draw[trans] (m) -- (t);
+    \draw[trans] (t) -- node[above,font=\scriptsize]{ok} (n);
+    \draw[trans] (t) -- node[right,font=\scriptsize]{error} (q);
+    \draw[trans] (q) -- (a); \draw[trans] (a) -- (r);
   \end{tikzpicture}
   \end{center}
-  \begin{enumerate}
-    \item First model the requirement \alert{exactly as written} --- even if you suspect a gap.
-    \item Keep \alert{all} properties of earlier features: they are your regression tests.
-  \end{enumerate}
+  \begin{itemize}
+    \item Write the rule down \alert{as it is}, even if you already see a problem.
+    \item Keep the properties of \alert{all} earlier features. A new feature may break an old promise.
+  \end{itemize}
 \end{frame}
 
-\begin{frame}{Our customer: the town library}
-  \begin{columns}[T]
-    \column{0.5\textwidth}
-    \textbf{Four features, in this order}
+\begin{frame}{Our customer: a family}
+  \begin{columns}[c]
+    \column{0.58\textwidth}
+    Lia and Tom often want to buy something: an ice cream, a book, a cinema ticket.
+    They have to ask Mum or Dad.
+
+    \medskip
+    This always ends in trouble. So the family wants an \alert{app} for it, and we write it.
+
+    \medskip
+    They tell us their rules, one feature after the other:
     \begin{enumerate}
-      \item checkout and return
-      \item holds (reservations)
-      \item expiry of holds
-      \item a limit per person
+      \item ask, answer, get the money
+      \item change the wish
+      \item ask the other parent, too
+      \item a jar with money for the week
     \end{enumerate}
-    \column{0.47\textwidth}
-    \textbf{A small model}
-    \begin{itemize}
-      \item 3 people: \texttt{p1, p2, p3}
-      \item 2 books: \texttt{b1, b2}
-      \item both as \alert{model values} (L4)
-      \item limit: 1 book (later)
-    \end{itemize}
+    \column{0.38\textwidth}
+    \centering
+    \begin{tikzpicture}[who/.style={align=center,font=\small}]
+      \node[who] (l) at (0,0) {{\Huge\color{tlaBlue}\faChild}\\[1mm] Lia};
+      \node[who] (t) at (2.6,0) {{\Huge\color{tlaBlue}\faChild}\\[1mm] Tom};
+      \node[who] (m) at (0,2.9) {{\Huge\color{tlaOrange}\faFemale}\\[1mm] Mum};
+      \node[who] (d) at (2.6,2.9) {{\Huge\color{tlaOrange}\faMale}\\[1mm] Dad};
+      \draw[trans] (l) -- node[left,font=\scriptsize]{``May I \dots?''} (m);
+      \draw[trans] (d) -- node[right,font=\scriptsize]{``Yes!''} (t);
+    \end{tikzpicture}
   \end{columns}
-  \vspace{0.5em}
-  \begin{analogy}
-    You do not need 50\,000 books to find out that two rules contradict each other.
-    Most requirement bugs already show up with 2 or 3 of everything.
-  \end{analogy}
 \end{frame}
 
 % =====================================================================
-\section{Feature 1: checkout and return}
+\section{Feature 1: ask, answer, get the money}
 % =====================================================================
 
-\begin{frame}{The requirement}
-  \begin{requirement}[Feature 1 --- as written by the library]
-    \textbf{R1.1} A person can borrow a book that is on the shelf.\\
-    \textbf{R1.2} A borrowed book is returned to the shelf.
+\begin{frame}{Feature 1: the rule}
+  \begin{requirement}[Feature 1 --- as the family wrote it]
+    \textbf{R1.1} A child asks a parent.\\
+    \textbf{R1.2} The parent says yes or no.\\
+    \textbf{R1.3} After a yes, the child gets the money.
   \end{requirement}
-  \textbf{Who does what?} Every step needs an \emph{actor} (a process):
+  If all goes well, it looks like this:
+  \stories{story/Lia asks Mum, story/Mum says yes, story/Mum gives Lia the money}
+  To keep it small, each child has only \alert{one wish}, and asks \alert{one} parent.
+\end{frame}
+
+\begin{frame}[fragile]{What do we have to remember?}
+  Two things: what each parent said to each child, and who already got the money.
+  \specfile{Wish1\_AsWritten.tla}
+\begin{lstlisting}[style=small]
+Kids    == {"lia", "tom"}
+Parents == {"mum", "dad"}
+variables
+  \* answer[k][p]: what parent p said to child k
+  answer = [k \in Kids |-> [p \in Parents |-> "none"]],
+  got = [k \in Kids |-> FALSE];          \* did the child get the money?
+\end{lstlisting}
+  \code{answer} is a small table. For example, after Lia asked Mum:
   \begin{center}
-  \begin{tabular}{lll}
-    \toprule
-    Step & Actor & Process \\
+  \begin{tabular}{l|cc}
+          & \texttt{"mum"} & \texttt{"dad"} \\
     \midrule
-    borrow (R1.1) & the person & \texttt{process person \textbackslash in People} \\
-    return (R1.2) & ``the loan ends'' & \texttt{process book \textbackslash in Books} \\
-    \bottomrule
+    \texttt{"lia"} & \cellcolor{tlaOrange!25}\texttt{"asked"} & \texttt{"none"} \\
+    \texttt{"tom"} & \texttt{"none"} & \texttt{"none"} \\
   \end{tabular}
+  \qquad
+  \texttt{answer["lia"]["mum"] = "asked"}
   \end{center}
-  \small One process \emph{per book} for returns: later, ``every loan ends'' will be
-  a fairness assumption about exactly these processes.
 \end{frame}
 
-\begin{frame}[fragile]{The state: who has which book?}
-  \specfile{Library1\_Checkout.tla}
-\begin{lstlisting}[style=small]
-CONSTANTS People, Books
-
-variables
-  borrowed = [p \in People |-> {}];     \* books each person has at home
-define
-  Loaned  == UNION {borrowed[p] : p \in People}
-  OnShelf == Books \ Loaned
-end define;
-\end{lstlisting}
-  \begin{itemize}
-    \item \code|borrowed[p1] = {b2}|: person \code{p1} has book \code{b2} at home.
-    \item \code{Loaned}: all books at someone's home. \code{OnShelf}: all the others.
-    \item We store \emph{who has what} and \alert{compute} the shelf --- so the two can never disagree.
-  \end{itemize}
-\end{frame}
-
-\begin{frame}[fragile]{The two actors}
-  \begin{columns}[T]
-    \column{0.48\textwidth}
+\begin{frame}[fragile]{The children}
+  A child asks one parent. It must not have asked anybody before:
 \begin{lstlisting}[style=tiny]
-\* People act when they like (no fairness).
-process person \in People
+\* Children act when they like (no fairness).
+process kid \in Kids
 begin
-  Act:
+  Kid:
     while TRUE do
-      \* R1.1 borrow a book from the shelf
-      with b \in OnShelf do
-        borrowed[self] :=
-          borrowed[self] \union {b};
+      \* R1.1 ask one parent
+      with p \in Parents do
+        await \A q \in Parents : answer[self][q] = "none";
+        answer[self][p] := "asked";
       end with;
     end while;
 end process;
 \end{lstlisting}
-    \column{0.5\textwidth}
-\begin{lstlisting}[style=tiny]
-\* One process per book:
-\* "the loan of this book ends".
-process book \in Books
-begin
-  Clock:
+  \begin{itemize}
+    \item \code{self} is the child: \code{"lia"} or \code{"tom"}.
+    \item \code{with p \in Parents}: TLC tries both, asking Mum and asking Dad.
+  \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{The parents}
+  A parent can do three things: say yes, say no, or give the money.
+\begin{lstlisting}[style=mini]
+process parent \in Parents
+...
     while TRUE do
-      \* R1.2 the book comes back
-      with p \in {q \in People :
-                  self \in borrowed[q]} do
-        borrowed[p] :=
-          borrowed[p] \ {self};
-      end with;
-    end while;
-end process;
-\end{lstlisting}
-  \end{columns}
-  \small
-  \code{with b \in OnShelf}: if the shelf is empty, the step simply cannot happen (L2).
-  In \code{book}, \code{self} is the book; the \code{with} finds the person who has it.
-\end{frame}
-
-\begin{frame}[fragile]{From requirement to properties}
-\begin{lstlisting}[style=small]
-TypeOK == borrowed \in [People -> SUBSET Books]
-
-\* A book is never with two people at the same time.
-NoDoubleLoan ==
-  \A p, q \in People : p /= q => borrowed[p] \intersect borrowed[q] = {}
-
-\* Every borrowed book eventually comes back.
-BooksComeBack == \A b \in Books : (b \in Loaned) ~> (b \notin Loaned)
-\end{lstlisting}
-  \begin{columns}[T]
-    \column{0.36\textwidth}
-\begin{lstlisting}[style=cfg,basicstyle=\ttfamily\scriptsize]
-SPECIFICATION Spec
-CONSTANTS People = {p1, p2, p3}
-          Books = {b1, b2}
-INVARIANT TypeOK
-INVARIANT NoDoubleLoan
-PROPERTY  BooksComeBack
-\end{lstlisting}
-    \column{0.6\textwidth}
-    \small
-    \begin{itemize}
-      \item \code{NoDoubleLoan}: nobody wrote it down --- it is ``obvious''.
-            \alert{Write obvious rules down anyway.}
-      \item \code{BooksComeBack}: the \emph{purpose} of R1.2, as a liveness property (L6).
-    \end{itemize}
-  \end{columns}
-\end{frame}
-
-\begin{frame}[fragile]{TLC: a book can stay away forever}
-\begin{lstlisting}[style=tlc]
-Error: Temporal properties were violated.            (one possible trace)
-State 1: <Initial predicate>  borrowed = (p1 :> {}   @@ p2 :> {} @@ p3 :> {})
-State 2: <Act>                borrowed = (p1 :> {b1} @@ p2 :> {} @@ p3 :> {})
-State 3: Stuttering                                              (abridged)
-\end{lstlisting}
-  \begin{itemize}
-    \item The invariants hold. The \alert{liveness} property fails.
-    \item \code{p1} borrows \code{b1} --- and then nothing happens, ever. Nothing in R1
-          forces a book to come back: the \code{book} processes are not \code{fair}.
-    \item \code|(p1 :> {b1} @@ ...)| is how TLC prints a function: ``\code{p1} maps to \code|{b1}|, and \dots''.
-  \end{itemize}
-  \begin{keyidea}
-    Do not ``fix'' this by adding \texttt{fair} on your own. It is a \alert{question}:
-    is a person allowed to keep a book forever?
-  \end{keyidea}
-\end{frame}
-
-\begin{frame}[fragile]{Talking to the customer}
-  \you Can a person keep a book forever?\\
-  \cust No! The loan period is three weeks. After that we send reminders, and in
-  the end we collect the book.\\
-  \you So every loan ends at some point --- even if we do not know when?\\
-  \cust Exactly.
-  \begin{requirement}[Feature 1 --- amended]
-    \textbf{R1.1} A person can borrow a book that is on the shelf.\\
-    \textbf{R1.2} A borrowed book is returned to the shelf.\\
-    \amend{R1.3 Every loan ends eventually.}
-  \end{requirement}
-  \specfile{Library2\_LoanPeriod.tla}\quad
-  \code{fair process book \in Books} \ $\Rightarrow$\ TLC: no error.
-\end{frame}
-
-\begin{frame}{Fairness is a requirement}
-  \begin{itemize}
-    \item R1.3 became \alert{one word} in the spec: \texttt{fair}.
-    \item The person processes stay \alert{unfair}: people may never borrow anything --- that is fine.
-    \item The book processes are \alert{fair}: ``time passes, loans end''.
-  \end{itemize}
-  \begin{keyidea}
-    Every \texttt{fair} in a spec is an \alert{assumption about the world}.
-    It belongs in the requirements document, in words the customer understands.
-  \end{keyidea}
-  \begin{tryit}
-    Which other processes in your own systems would you mark \texttt{fair}?
-    Which must \emph{not} be fair (users, attackers, the network)?
-  \end{tryit}
-\end{frame}
-
-% =====================================================================
-\section{Feature 2: holds}
-% =====================================================================
-
-\begin{frame}{The requirement}
-  \begin{requirement}[Feature 2 --- as written by the library]
-    \textbf{R2.1} A person can place a hold on a book that is not on the shelf.\\
-    \textbf{R2.2} When a book with holds comes back, it is kept on the hold shelf
-                  for the first person in its hold queue.\\
-    \textbf{R2.3} That person can pick it up (and then has borrowed it).
-  \end{requirement}
-  \begin{center}
-  \begin{tikzpicture}[node distance=17mm]
-    \node[snap] (s) {on the shelf};
-    \node[snap, right=of s] (h) {at p1's home};
-    \node[snap, right=of h] (r) {on the hold shelf\\for p2};
-    \node[snap, right=of r] (h2) {at p2's home};
-    \draw[trans] (s) -- node[below,font=\scriptsize]{p1 borrows} (h);
-    \draw[trans] (h) -- node[below,font=\scriptsize]{loan ends} (r);
-    \draw[trans] (r) -- node[below,font=\scriptsize]{p2 picks up} (h2);
-  \end{tikzpicture}
-  \end{center}
-  \small The life of one book, when \texttt{p2} has placed a hold on it.
-\end{frame}
-
-\begin{frame}[fragile]{New state: queues and the hold shelf}
-  \specfile{Library3\_Holds.tla}
-\begin{lstlisting}[style=tiny]
-CONSTANTS People, Books, NoOne        \* NoOne: a model value, "nobody"
-variables
-  borrowed    = [p \in People |-> {}],    \* books at each person's home
-  holds       = [b \in Books |-> <<>>],   \* hold queue of each book
-  reservedFor = [b \in Books |-> NoOne];  \* who may pick it up
-define
-  Loaned   == UNION {borrowed[p] : p \in People}
-  Reserved == {b \in Books : reservedFor[b] /= NoOne}
-  OnShelf  == Books \ (Loaned \union Reserved)
-  InQueue(p, b) == \E i \in 1..Len(holds[b]) : holds[b][i] = p
-end define;
-\end{lstlisting}
-  \begin{itemize}
-    \item A hold queue is a \alert{sequence}: first come, first served.
-    \item \code{NoOne} is a model value (\code{NoOne = NoOne} in the \code{.cfg}):
-          a placeholder that is different from every person.
-  \end{itemize}
-\end{frame}
-
-\begin{frame}[fragile,shrink]{The person, with two new branches}
-\begin{lstlisting}[style=tiny]
-process person \in People
-begin
-  Act:
-    while TRUE do
-      either   \* R1.1 borrow a book from the shelf
-        with b \in OnShelf do
-          borrowed[self] := borrowed[self] \union {b};
+      either   \* R1.2 say yes
+        with k \in {c \in Kids : answer[c][self] = "asked"} do
+          answer[k][self] := "yes";
         end with;
-      or       \* R2.1 place a hold on a book that is not on the shelf
-        with b \in Books \ OnShelf do
-          holds[b] := Append(holds[b], self);
+      or       \* R1.2 say no
+        with k \in {c \in Kids : answer[c][self] = "asked"} do
+          answer[k][self] := "no";
         end with;
-      or       \* R2.3 pick up a book reserved for me
-        with b \in {c \in Books : reservedFor[c] = self} do
-          reservedFor[b] := NoOne;
-          borrowed[self] := borrowed[self] \union {b};
+      or       \* R1.3 give the money to a child
+        with k \in {c \in Kids : answer[c][self] = "yes" /\ ~got[c]} do
+          got[k] := TRUE;
         end with;
       end either;
     end while;
 \end{lstlisting}
+  The set after \code{with} says \alert{which children} are waiting for this parent.
 \end{frame}
 
-\begin{frame}[fragile]{The book: give it to the first in line}
-\begin{lstlisting}[style=small]
-fair process book \in Books          \* R1.3 every loan ends eventually
-begin
-  Clock:
-    while TRUE do
-      \* R1.2 the loan ends, the book comes back ...
-      with p \in {q \in People : self \in borrowed[q]} do
-        borrowed[p] := borrowed[p] \ {self};
-        if holds[self] /= <<>> then    \* R2.2 ... for the first in line
-          reservedFor[self] := Head(holds[self]);
-          holds[self] := Tail(holds[self]);
-        end if;
-      end with;
-    end while;
-end process;
+\begin{frame}[fragile]{What does the family expect?}
+  Something bad must \alert{never} happen:
+\begin{lstlisting}[style=mini]
+\* A child only gets money if a parent said yes.
+MoneyOnlyAfterYes ==
+  \A k \in Kids : got[k] => \E p \in Parents : answer[k][p] = "yes"
 \end{lstlisting}
-  \small
-  Order matters inside one step: \code{Head(holds[self])} is read \emph{before}
-  \code{holds[self]} is shortened.
+  Something good must happen \alert{at some point}:
+\begin{lstlisting}[style=mini]
+\* Every question gets an answer at some point.
+EveryQuestionIsAnswered ==
+  \A k \in Kids, p \in Parents :
+    (answer[k][p] = "asked") ~> (answer[k][p] \in {"yes", "no"})
+
+\* Who hears a yes also gets the money at some point.
+YesMeansYes ==
+  \A k \in Kids, p \in Parents : (answer[k][p] = "yes") ~> got[k]
+\end{lstlisting}
+  The family did not write these down. They said: ``But that is \emph{obvious}!''
+  \alert{Write the obvious things down, too.}
 \end{frame}
 
-\begin{frame}[fragile]{What is a hold queue \emph{for}?}
-  Nobody wrote it down, but the purpose is clear: people \alert{waiting} for a book.
-\begin{lstlisting}[style=small]
-\* What a hold queue is for: people waiting for a book they do not have.
-NobodyWaitsForOwnBook ==
-  \A p \in People, b \in Books :
-     InQueue(p, b) => b \notin borrowed[p] /\ reservedFor[b] /= p
+\begin{frame}[fragile]{The configuration file}
+\begin{lstlisting}[style=cfg]
+SPECIFICATION Spec
+INVARIANT MoneyOnlyAfterYes
+PROPERTY EveryQuestionIsAnswered
+PROPERTY YesMeansYes
+\* When all wishes are settled, nothing more happens. That is fine.
+CHECK_DEADLOCK FALSE
 \end{lstlisting}
-\begin{lstlisting}[style=tlc]
-Error: Invariant NobodyWaitsForOwnBook is violated.     (a trace like this)
-State 1: <Initial predicate>  all books on the shelf, all queues empty
-State 2: <Act>                borrowed[p1] = {b1}
-State 3: <Act>                holds[b1] = <<p1>>                 (simplified)
-\end{lstlisting}
-  \small
-  Two steps: \code{p1} borrows \code{b1}, then places a hold on \code{b1}.
-  R2.1 allows it: \code{b1} is not on the shelf.
-\end{frame}
-
-\begin{frame}{Talking to the customer}
-  \you Can a person place a hold on a book they have at home?\\
-  \cust Why would anyone\dots\ oh. To get it again right after returning it ---
-  an endless loan! No, that must not be possible.\\
-  \you And a hold on a book that is already reserved for you? Two holds on the same book?\\
-  \cust No and no.
-  \begin{requirement}[R2.1 --- amended]
-    A person can place a hold on a book that is not on the shelf\amend{, that they do not
-    have, that is not reserved for them, and whose queue they are not in yet.}
-  \end{requirement}
-  \begin{pitfall}[Why ``not twice'' matters for TLC, too]
-    Without it, \texttt{p2} can join the same queue again and again: the queue grows
-    forever and the state space is \alert{infinite}. TLC would never finish.
-  \end{pitfall}
-\end{frame}
-
-\begin{frame}[fragile]{The amended rule in the spec}
-  \specfile{Library4\_HoldsFixed.tla}
-  \begin{columns}[T]
-    \column{0.48\textwidth}
-\begin{lstlisting}[style=small]
-CanHold(p, b) ==     \* in define
-  /\ b \notin OnShelf
-  /\ b \notin borrowed[p]
-  /\ reservedFor[b] /= p
-  /\ ~InQueue(p, b)
-\end{lstlisting}
-    \column{0.48\textwidth}
-\begin{lstlisting}[style=small]
-or  \* R2.1 place a hold
-  with b \in {c \in Books :
-              CanHold(self, c)} do
-    holds[b] :=
-      Append(holds[b], self);
-  end with;
-\end{lstlisting}
-  \end{columns}
   \begin{itemize}
-    \item One conjunct per sentence of the requirement: easy to review with the customer.
-    \item TLC: all invariants hold now. Time for the \alert{liveness} side of holds.
+    \item Each child has only one wish. At the end, there is nothing left to do.
+    \item TLC would call this a deadlock. For us, it is the normal end, so we switch
+          this check off (lecture 9).
   \end{itemize}
 \end{frame}
 
-\begin{frame}[fragile]{Does a hold ever help?}
-\begin{lstlisting}[style=small]
-\* Everyone in a hold queue eventually gets the book reserved for them.
-EveryHoldIsServed ==
-  \A p \in People, b \in Books : InQueue(p, b) ~> (reservedFor[b] = p)
-\end{lstlisting}
-  \vspace{-0.3em}
-  TLC: \alert{temporal property violated}. A behaviour like this:
-  \begin{center}
-  \begin{tikzpicture}[node distance=3mm]
-    \node[story] (a) {p1 borrows b1};
-    \node[story, right=of a] (b) {p2 places a hold on b1};
-    \node[story, right=of b] (c) {b1 comes back: reserved for p2};
-    \node[story, right=of c] (d) {p1 places a hold on b1};
-    \node[badstory, right=of d] (e) {p2 never comes.\\p1 waits forever};
-    \draw[trans] (a)--(b); \draw[trans] (b)--(c); \draw[trans] (c)--(d); \draw[trans] (d)--(e);
-  \end{tikzpicture}
-  \end{center}
+\begin{frame}{TLC finds: ``We'll see \dots''}
+  TLC: \texttt{EveryQuestionIsAnswered} is \alert{violated}. The end of its story:
+  \stories{story/Lia asks Mum, badstory/Mum does not answer, badstory/Mum still does not answer, badstory/\dots\ forever}
   \begin{itemize}
-    \item The people processes are not fair: \code{p2} may simply never come.
-    \item The book is stuck on the hold shelf. Everyone behind \code{p2} \alert{starves}.
+    \item The rule says what a parent \emph{can} answer. It does not say that they \alert{have to} answer.
+    \item Every child knows this story: ``We'll see'', and then nobody ever talks about it again.
   \end{itemize}
-\end{frame}
-
-\begin{frame}{Talking to the customer}
-  \you What happens if the person at the front never picks up the book?\\
-  \cust That happens all the time! People forget. That is why we only keep it for 7 days.\\
-  \you That rule was not in the document.\\
-  \cust It is so obvious to us that we forgot to write it down\dots
-  \vspace{0.5em}
   \begin{keyidea}
-    The trace did not tell us \emph{what} the rule should be. It told us
-    \alert{which question to ask}. The answer was ``a feature we already have,
-    but nobody wrote down''.
+    We could just write \texttt{fair} and go on. But this is not our decision! We have to
+    \alert{ask}: may a parent leave a question open forever?
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{We ask the family}
+  \you Lia asks Mum, and Mum never answers. Is that allowed?\\
+  \mum Of course not! Sometimes I need a day. But I always answer.\\
+  \you And after a yes, do they always get the money?\\
+  \mum Yes. A promise is a promise.
+  \begin{requirement}[Feature 1 --- repaired]
+    \textbf{R1.1} A child asks a parent.\quad
+    \textbf{R1.2} The parent says yes or no.\\
+    \textbf{R1.3} After a yes, the child gets the money.\\
+    \amend{R1.4 Nothing is forgotten: every question gets an answer, and a yes means yes.}
+  \end{requirement}
+  \specfile{Wish2\_NothingForgotten.tla}
+\begin{lstlisting}[style=small]
+(@\hlnew@)fair process parent \in Parents      \* R1.4
+\end{lstlisting}
+  TLC: no error.
+\end{frame}
+
+\begin{frame}{One word in the spec, one sentence in the rules}
+  \begin{itemize}
+    \item The \alert{parents} are fair: they do not forget.
+    \item The \alert{children} are not fair: perhaps Tom never wants anything. That is fine.
+  \end{itemize}
+  \medskip
+  The app cannot \emph{force} Mum to answer. But it can remind her every evening,
+  until she does. This is how the family makes R1.4 come true.
+  \begin{keyidea}
+    Every \texttt{fair} is a promise that \alert{somebody} has to keep. Write it into the rules,
+    in words that everybody understands.
   \end{keyidea}
 \end{frame}
 
 % =====================================================================
-\section{Feature 3: expiry of holds}
+\section{Feature 2: change the wish}
 % =====================================================================
 
-\begin{frame}{The requirement --- and how to model time}
-  \begin{requirement}[Feature 3 --- as written by the library]
-    \textbf{R3} If a reserved book is not picked up within 7 days, the reservation
-    expires and the book goes back to the shelf.
+\begin{frame}{Feature 2: the rule}
+  Children change their minds. The family tells us:
+  \begin{requirement}[Feature 2 --- as the family wrote it]
+    \textbf{R2} A child can change the wish until they get the money.
   \end{requirement}
-  \textbf{How do we model ``7 days''?} We do not need a clock:
+  For the family, only one thing matters about a wish: how much it \alert{costs}.
+  \begin{center}
+  \begin{tabular}{lr}
+    \toprule
+    Wish & Price \\
+    \midrule
+    an ice cream     & 4 francs \\
+    a cinema ticket  & 20 francs \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  Two prices are enough for our model: a cheap wish and an expensive one.
+\end{frame}
+
+\begin{frame}[fragile]{Feature 2: the rule in the spec (1/2)}
+  Each wish has a price, and the parent remembers the price they said yes to:
+  \specfile{Wish3\_ChangeWish.tla}
+\begin{lstlisting}[style=tiny]
+CONSTANTS Prices                          \* in the .cfg file: Prices = {4, 20}
+...
+  price \in [Kids -> Prices],             \* what the wish costs
+  agreed = [k \in Kids |-> 0];            \* the price when a parent said yes
+\end{lstlisting}
+  A child can now do two things: ask, or change the wish.
+\begin{lstlisting}[style=tiny]
+      either   \* R1.1 ask one parent
+        ...
+(@\hlnew@)      or       \* R2 change the wish, until I get the money
+(@\hlnew@)        await ~got[self];
+(@\hlnew@)        with c \in Prices do
+(@\hlnew@)          price[self] := c;
+(@\hlnew@)        end with;
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}[fragile]{Feature 2: the rule in the spec (2/2)}
+  When a parent says yes, we write down the price:
+\begin{lstlisting}[style=small]
+      either   \* R1.2 say yes
+        with k \in {c \in Kids : answer[c][self] = "asked"} do
+          answer[k][self] := "yes";
+(@\hlnew@)          agreed[k] := price[k];
+        end with;
+\end{lstlisting}
+  What does the family expect? Again, it is so obvious that nobody told us:
+\begin{lstlisting}[style=small]
+\* The child buys what the parent said yes to.
+WishAsAgreed == \A k \in Kids : got[k] => price[k] = agreed[k]
+\end{lstlisting}
+  In words: if the child got the money, the wish still costs what the parent agreed to.
+\end{frame}
+
+\begin{frame}{TLC finds: the ice cream becomes a cinema ticket}
+  TLC: \texttt{WishAsAgreed} is \alert{violated}. The story:
+  \stories{story/{Lia asks Mum for an ice cream (4)}, story/{Mum says yes}, story/{Lia changes the wish: cinema (20)}, badstory/{Mum gives Lia 20 francs}}
   \begin{itemize}
-    \item The \emph{expiry} is just a step that \alert{may} happen while the book is reserved.
-    \item The person may pick the book up first --- or not. TLC tries both orders.
-    \item The step belongs to the \alert{fair} \texttt{book} process: time passes, so
-          an uncollected reservation does expire eventually.
+    \item Nobody broke a rule! R2 allows it: Lia did not have the money yet.
+    \item But Mum said yes to an \emph{ice cream}, not to the cinema.
   \end{itemize}
-  \begin{analogy}
-    TLC does not care \emph{how long} 7 days are --- only \emph{what can happen before} they are over.
+\end{frame}
+
+\begin{frame}[fragile]{We ask the family}
+  \you Lia asks for an ice cream, and Mum says yes. Can Lia now change it to the cinema?\\
+  \mum No! Then I would have to think about it again.\\
+  \you So, until when can a child change the wish?\\
+  \mum Until we have answered.
+  \begin{requirement}[Feature 2 --- repaired]
+    \textbf{R2} A child can change the wish until they \amend{have an answer}.
+  \end{requirement}
+\end{frame}
+
+\begin{frame}[fragile]{The repaired rule in the spec}
+  First, we say what ``has an answer'' means. Then we use it for the child:
+  \specfile{Wish4\_ChangeFixed.tla}
+\begin{lstlisting}[style=small]
+define
+  Answered(k) == \E p \in Parents : answer[k][p] \in {"yes", "no"}
+end define;
+...
+      or       \* R2 change the wish, until I have an answer
+(@\hlnew@)        await ~Answered(self);
+        with c \in Prices do
+          price[self] := c;
+        end with;
+\end{lstlisting}
+  \code{~} means ``not'': the child has no answer yet. TLC: no error.
+\end{frame}
+
+% =====================================================================
+\section{Feature 3: ask the other parent, too}
+% =====================================================================
+
+\begin{frame}[fragile]{Feature 3: the rule}
+  Sometimes Mum is at work, and Dad is at home. So the family wants:
+  \begin{requirement}[Feature 3 --- as the family wrote it]
+    \textbf{R3} A child can also ask the other parent.
+  \end{requirement}
+  \specfile{Wish5\_BothParents.tla}\quad In the spec, we only change one line of the child:
+\begin{lstlisting}[style=small]
+        with p \in Parents do
+(@\hlnew@)          await answer[self][p] = "none";    \* I have not asked this parent yet
+          answer[self][p] := "asked";
+        end with;
+\end{lstlisting}
+  Before, the child must not have asked \emph{anybody}. Now, it must not have asked \emph{this} parent.
+
+  \medskip
+  \textbf{Can you already guess what will go wrong?}
+\end{frame}
+
+\begin{frame}[fragile]{What does the family expect?}
+  The parents want to agree with each other. Nobody told us, but we write it down:
+\begin{lstlisting}[style=small]
+\* Nobody hears a yes from one parent and a no from the other.
+ParentsAgree ==
+  \A k \in Kids :
+    ~(\E p, q \in Parents : answer[k][p] = "yes" /\ answer[k][q] = "no")
+\end{lstlisting}
+  TLC: \code{ParentsAgree} is \alert{violated}. The story:
+  \stories{story/Lia asks Mum, story/Lia asks Dad, story/Mum says yes, badstory/Dad says no}
+  Does Lia get the money now, or not? The rules do not tell us.
+\end{frame}
+
+\begin{frame}[fragile]{The family has an idea}
+  \you Mum says one thing, and Dad says another. What happens then?\\
+  \dad Oh, I know this trick! After a no from Mum, they come to me.\\
+  \mum Then we forbid it: after a no, you may not ask the other parent.
+
+  \medskip
+  This sounds good. We write it down exactly like this:
+  \specfile{Wish6\_NotAfterNo.tla}
+\begin{lstlisting}[style=small]
+        with p \in Parents do
+          await answer[self][p] = "none"
+(@\hlnew@)                /\ \A q \in Parents : answer[self][q] /= "no";
+          answer[self][p] := "asked";
+        end with;
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{TLC finds: Lia is faster}
+  TLC: \texttt{ParentsAgree} is \alert{still violated}! It is the same story as before:
+  \stories{story/Lia asks Mum, story/{Lia asks Dad.\\No answer yet}, story/Mum says yes, badstory/Dad says no}
+  \begin{itemize}
+    \item Lia asks \alert{both} parents before one of them has answered.
+    \item The new rule does not help: when Lia asks Dad, there is no ``no'' yet.
+  \end{itemize}
+  \begin{keyidea}
+    A quick repair often stops only \alert{one} order of events: first the no, then the question.
+    TLC tries \alert{all} orders.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{A better rule}
+  \you Lia can ask both of you before you answer. The new rule does not stop this.\\
+  \dad Then the first answer counts. If Mum has answered, I do not answer any more.\\
+  \you So the app shows Mum's answer to you, too?\\
+  \dad Yes, exactly.
+  \begin{requirement}[Feature 3 --- repaired]
+    \textbf{R3} A child can also ask the other parent. \amend{The first answer counts for both parents.}
+  \end{requirement}
+  \specfile{Wish7\_OneAnswer.tla}\quad One parent answers, and we write it down for \alert{both}:
+\begin{lstlisting}[style=mini]
+      either   \* R1.2 say yes
+        with k \in {c \in Kids : answer[c][self] = "asked"} do
+(@\hlnew@)          answer[k] := [p \in Parents |-> "yes"];
+          agreed[k] := price[k];
+        end with;
+\end{lstlisting}
+  The branch for ``no'' changes in the same way. TLC: no error.
+\end{frame}
+
+\begin{frame}{Why does this rule work?}
+  \begin{columns}[c]
+    \column{0.47\textwidth}
+    \centering
+    \textbf{Before Mum answers}\\[2mm]
+    \begin{tabular}{l|cc}
+            & Mum & Dad \\
+      \midrule
+      Lia & asked & asked \\
+    \end{tabular}
+    \column{0.47\textwidth}
+    \centering
+    \textbf{After Mum says yes}\\[2mm]
+    \begin{tabular}{l|cc}
+            & Mum & Dad \\
+      \midrule
+      Lia & \cellcolor{tlaGreen!25}yes & \cellcolor{tlaGreen!25}yes \\
+    \end{tabular}
+  \end{columns}
+  \vspace{1em}
+  \begin{itemize}
+    \item Both answers change in \alert{one step}. There is no moment in between.
+    \item Dad has no open question any more, so he cannot say no.
+    \item Lia cannot ask Dad again either: there is already an answer.
+  \end{itemize}
+  \begin{keyidea}
+    The first repair told \emph{Lia} what she may not do. The second one makes
+    the bad situation \alert{impossible}.
+  \end{keyidea}
+\end{frame}
+
+% =====================================================================
+\section{Feature 4: the jar}
+% =====================================================================
+
+\begin{frame}{Feature 4: the rule}
+  \begin{columns}[c]
+    \column{0.62\textwidth}
+    The wishes are getting expensive. So the family puts a jar into the kitchen:
+    \begin{requirement}[Feature 4 --- as the family wrote it]
+      \textbf{R4} The money for wishes comes from the jar. Each week, there are 20 francs in it.
+    \end{requirement}
+    Now the prices matter:
+    \begin{itemize}
+      \item one cinema ticket (20): ok
+      \item two ice creams (4 + 4): ok
+      \item an ice cream \alert{and} a cinema ticket (4 + 20): not enough!
+    \end{itemize}
+    \column{0.33\textwidth}
+    \centering
+    \begin{tikzpicture}
+      \draw[very thick,tlaBlue,rounded corners=4pt,fill=tlaBlue!5] (0,0) rectangle (2.4,2.6);
+      \draw[very thick,tlaBlue,fill=tlaBlue!30] (-0.1,2.6) rectangle (2.5,2.9);
+      \node[draw=tlaGreen,thick,fill=tlaGreen!20,minimum width=1.6cm,minimum height=7mm] at (1.2,0.6) {10};
+      \node[draw=tlaGreen,thick,fill=tlaGreen!20,minimum width=1.6cm,minimum height=7mm] at (1.2,1.5) {10};
+      \node[font=\small] at (1.2,-0.4) {20 francs per week};
+    \end{tikzpicture}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[fragile]{Feature 4: the rule in the spec}
+  \specfile{Wish8\_Jar.tla}
+\begin{lstlisting}[style=mini]
+CONSTANTS Prices, Weekly                   \* in the .cfg file: Weekly = 20
+variables
+  ...
+  jar = Weekly;                            \* the money in the jar
+\end{lstlisting}
+  When a parent gives the money to a child, it comes from the jar:
+\begin{lstlisting}[style=mini]
+      or       \* R1.3 give the money to a child
+        with k \in {c \in Kids : answer[c][self] = "yes" /\ ~got[c]} do
+(@\hlnew@)          await price[k] <= jar;           \* R4 take it from the jar
+(@\hlnew@)          jar := jar - price[k];
+          got[k] := TRUE;
+        end with;
+\end{lstlisting}
+  We add one more invariant, and keep \alert{all} the old properties:
+\begin{lstlisting}[style=mini]
+\* We never take more than there is.
+JarIsCorrect == jar >= 0
+\end{lstlisting}
+\end{frame}
+
+\begin{frame}{TLC finds: an old promise is broken}
+  \texttt{JarIsCorrect} is fine. But \texttt{YesMeansYes}, from feature 1, is \alert{violated}:
+  \stories{story/{Lia asks for 4,\\Tom for 20}, story/{Mum says yes to Lia}, story/{Dad says yes to Tom}, story/{Tom gets 20.\\The jar is empty}, badstory/{Lia waits for her 4 francs forever}}
+  \begin{itemize}
+    \item Each parent alone did nothing wrong.
+    \item ``\emph{A yes means yes}'' and ``\emph{only 20 francs per week}'' do not fit together.
+  \end{itemize}
+  \begin{keyidea}
+    The new rule broke an \alert{old} promise. We only see this because we still check
+    the properties of feature 1.
+  \end{keyidea}
+\end{frame}
+
+\begin{frame}[fragile]{The family has an idea}
+  \you Mum says yes to Lia, Dad says yes to Tom, and the jar is empty after Tom. What now?\\
+  \mum We should look into the jar \emph{before} we say yes!
+
+  \medskip
+  Again, we write down exactly this:
+  \specfile{Wish9\_LookIntoJar.tla}
+\begin{lstlisting}[style=small]
+      either   \* R1.2 say yes
+        with k \in {c \in Kids : answer[c][self] = "asked"} do
+(@\hlnew@)          await price[k] <= jar;           \* R4 look into the jar
+          answer[k] := [p \in Parents |-> "yes"];
+          agreed[k] := price[k];
+        end with;
+\end{lstlisting}
+  \textbf{Is this enough? What do you think?}
+\end{frame}
+
+\begin{frame}{TLC finds: both look into the same jar}
+  TLC: \texttt{YesMeansYes} is \alert{still violated}.
+  \stories{story/{Mum looks: 20 in the jar. Yes to Tom (20)}, story/{Dad looks: still 20 in the jar. Yes to Lia (4)}, story/{Tom gets 20.\\The jar is empty}, badstory/{Lia waits for her 4 francs forever}}
+  \begin{itemize}
+    \item After the first yes, the money is still \emph{in} the jar. But it already \alert{belongs} to Tom.
+    \item Nobody can see this by looking into the jar.
+  \end{itemize}
+  \begin{analogy}[You know this one]
+    It is the same mistake as with the concert tickets in lecture 1: first look, act later,
+    and in between, something happens.
   \end{analogy}
 \end{frame}
 
-\begin{frame}[fragile]{Expiry, exactly as written}
-  \specfile{Library5\_Expiry.tla}
-\begin{lstlisting}[style=tiny]
-fair process book \in Books          \* R1.3, R3: time passes
-begin
-  Clock:
-    while TRUE do
-      either   \* R1.2 the loan ends, the book comes back ...
-        with p \in {q \in People : self \in borrowed[q]} do
-          ...                          \* (as before)
-        end with;
-      or       \* R3 a reservation that is not picked up expires ...
-        await reservedFor[self] /= NoOne;
-        reservedFor[self] := NoOne;    \* ... and the book goes back to the shelf
-      end either;
-    end while;
-end process;
-\end{lstlisting}
-  \small The book process is now a small \alert{state machine} (L9): two arrows, one \code{either}.
-\end{frame}
-
-\begin{frame}[fragile]{The purpose of the queue, once more}
-\begin{lstlisting}[style=small]
-\* If people are waiting for a book, it is not on the open shelf.
-NoWaitingForShelfBook == \A b \in OnShelf : holds[b] = <<>>
-\end{lstlisting}
-  TLC: \alert{invariant violated}. A trace like this:
-  \begin{center}
-  \begin{tikzpicture}[node distance=3mm]
-    \node[story] (a) {p1 borrows b1};
-    \node[story, right=of a] (b) {p2, then p3 place holds on b1};
-    \node[story, right=of b] (c) {b1 comes back: reserved for p2};
-    \node[story, right=of c] (d) {7 days pass: reservation expires};
-    \node[badstory, right=of d] (e) {b1 on the open shelf, p3 still waiting};
-    \draw[trans] (a)--(b); \draw[trans] (b)--(c); \draw[trans] (c)--(d); \draw[trans] (d)--(e);
-  \end{tikzpicture}
-  \end{center}
-  \begin{itemize}
-    \item Anybody can now take \code{b1} from the shelf --- \code{p3} waited for nothing.
-    \item R3 is correct \emph{for a book with one hold}. It forgot the \emph{others} in the queue.
-  \end{itemize}
-\end{frame}
-
-\begin{frame}[fragile]{Talking to the customer, and the fix}
-  \you R3 says the book goes back to the shelf. Even if others are waiting?\\
-  \cust No, of course it goes to the next person in line.
-  \begin{requirement}[R3 --- amended]
-    If a reserved book is not picked up within 7 days, the reservation expires\amend{;
-    the book is reserved for the next person in the queue, or} goes back to the shelf
-    \amend{if nobody is waiting}.
-  \end{requirement}
-  \specfile{Library6\_ExpiryFixed.tla}
-\begin{lstlisting}[style=tiny]
-      or       \* R3 a reservation that is not picked up expires ...
-        await reservedFor[self] /= NoOne;
-        if holds[self] /= <<>> then    \* ... the next in line gets it
-          reservedFor[self] := Head(holds[self]);  holds[self] := Tail(holds[self]);
-        else                           \* ... or it goes back to the shelf
-          reservedFor[self] := NoOne;
-        end if;
-\end{lstlisting}
-\end{frame}
-
-\begin{frame}[fragile]{TLC: everything holds}
-\begin{lstlisting}[style=tlc]
-Model checking completed. No error has been found.       (abridged)
-\end{lstlisting}
+\begin{frame}{This time, somebody has to decide}
+  ``\emph{A yes means yes}'' and ``\emph{20 francs per week}'': how do we get both?
+  We show the family three ways:
   \begin{center}
   \small
-  \begin{tabular}{lll}
+  \renewcommand{\arraystretch}{1.3}
+  \begin{tabular}{p{4.6cm}p{3.6cm}p{4.2cm}}
     \toprule
-    Requirement & Property & Kind \\
+    Idea & Good & Bad \\
     \midrule
-    (obvious)    & \texttt{NoDoubleLoan}           & invariant \\
-    R2 (purpose) & \texttt{NobodyWaitsForOwnBook}  & invariant \\
-    R2 (purpose) & \texttt{NoWaitingForShelfBook}  & invariant \\
-    (obvious)    & \texttt{ReservedIsNotLoaned}    & invariant \\
-    R1.3         & \texttt{BooksComeBack}          & liveness \\
-    R2 + R3      & \texttt{EveryHoldIsServed}      & liveness \\
+    \textbf{A.} Lia waits until next week & simple & the ice cream shop may be closed by then \\
+    \textbf{B.} After a yes, put the money into an envelope with the child's name &
+      a yes is really a yes & the jar gets empty sooner \\
+    \textbf{C.} Put more money into the jar & everybody is happy & then why have a jar at all? \\
     \bottomrule
   \end{tabular}
   \end{center}
-  \small Why does \texttt{EveryHoldIsServed} hold now? A waiting person's book is either
-  at someone's home (the loan ends, R1.3) or on the hold shelf (it expires, R3) ---
-  and both pass the book to the \emph{next} person in the queue.
+  \mum We take B. I like envelopes.
 \end{frame}
 
-% =====================================================================
-\section{Feature 4: a limit per person}
-% =====================================================================
-
-\begin{frame}[fragile]{The requirement}
-  \begin{requirement}[Feature 4 --- as written by the library]
-    \textbf{R4} A person may borrow at most 10 books at a time.
-  \end{requirement}
-  \begin{itemize}
-    \item With 2 books in the model, 10 would never be reached. We use a constant:
-\begin{lstlisting}[style=small]
-CONSTANTS People, Books, NoOne, Limit       \* .cfg: Limit = 1
-WithinLimit == \A p \in People : Cardinality(borrowed[p]) <= Limit
-\end{lstlisting}
-    \item \code{Limit = 1} with 2 books: the limit actually \alert{bites}.
-          (\code{Cardinality} needs \code{EXTENDS FiniteSets}.)
-    \item The developer reads ``borrow'' and adds a guard to the \emph{borrow} branch:
-  \end{itemize}
-\begin{lstlisting}[style=small]
-      either   \* R1.1 borrow a book from the shelf (R4: below the limit)
-        await Cardinality(borrowed[self]) < Limit;
-        with b \in OnShelf do ...
-\end{lstlisting}
-\end{frame}
-
-\begin{frame}{TLC: two books via the hold shelf}
-  \specfile{Library7\_Limit.tla}\quad TLC: invariant \texttt{WithinLimit} \alert{violated}.
-  A trace like this:
+\begin{frame}{The envelopes}
   \begin{center}
-  \begin{tikzpicture}[node distance=3mm]
-    \node[story] (a) {p2 borrows b2};
-    \node[story, right=of a] (b) {p1 places a hold on b2};
-    \node[story, right=of b] (c) {p1 borrows b1\\(1 book: ok)};
-    \node[story, right=of c] (d) {b2 comes back: reserved for p1};
-    \node[badstory, right=of d] (e) {p1 picks up b2:\\p1 has 2 books};
-    \draw[trans] (a)--(b); \draw[trans] (b)--(c); \draw[trans] (c)--(d); \draw[trans] (d)--(e);
-  \end{tikzpicture}
-  \end{center}
-  \you Does picking up a reserved book count as borrowing?\\
-  \cust Of course! It \emph{is} a loan.
-  \begin{keyidea}
-    The requirement used a word (``borrow'') that meant more to the customer than to the developer.
-    TLC found the \alert{second path} into the same state.
-  \end{keyidea}
-\end{frame}
-
-\begin{frame}[fragile]{The fix --- and a promise from the customer}
-  \specfile{Library8\_LimitPickup.tla}
-\begin{lstlisting}[style=small]
-      or       \* R2.3 pick up a book reserved for me (R4: below the limit)
-        await Cardinality(borrowed[self]) < Limit;
-        with b \in {c \in Books : reservedFor[c] = self} do ...
-\end{lstlisting}
-  \cust And remember: when your reserved book arrives, we send you an SMS
-  ``\emph{your book is ready, come and get it}''.\\
-  \you So a reserved book can always be picked up? Let us check that, too:
-\begin{lstlisting}[style=small]
-\* "When your reserved book arrives, you can pick it up."
-ReservedCanPickUp ==
-  \A b \in Reserved : Cardinality(borrowed[reservedFor[b]]) < Limit
-\end{lstlisting}
-\end{frame}
-
-\begin{frame}{TLC: the person at the front cannot take the book}
-  TLC: invariant \texttt{ReservedCanPickUp} \alert{violated}. A trace like this:
-  \begin{center}
-  \begin{tikzpicture}[node distance=3mm]
-    \node[story] (a) {p1 borrows b1};
-    \node[story, right=of a] (b) {p2 borrows b2};
-    \node[story, right=of b] (c) {p1 places a hold on b2};
-    \node[badstory, right=of c] (d) {b2 comes back: reserved for p1 --- at the limit};
+  \begin{tikzpicture}[
+      money/.style={draw=tlaGreen,thick,fill=tlaGreen!20,minimum width=9mm,minimum height=5mm,inner sep=0pt,font=\small},
+      env/.style={draw=tlaOrange,thick,fill=tlaOrange!12,minimum width=1.5cm,minimum height=9mm,font=\small,align=center}]
+    \foreach \x/\lab in {0/{at the start}, 4.7/{yes to Tom (20)}, 9.4/{Lia asks for 4}} {
+      \draw[very thick,tlaBlue,rounded corners=3pt,fill=tlaBlue!5] (\x,0) rectangle (\x+1.5,1.6);
+      \draw[very thick,tlaBlue,fill=tlaBlue!30] (\x-0.08,1.6) rectangle (\x+1.58,1.8);
+      \node[font=\small\bfseries] at (\x+1.4,2.25) {\lab};
+    }
+    \node[money] at (0.75,0.4) {10};
+    \node[money] at (0.75,1.05) {10};
+    \node[env] at (7.3,0.6) {\faEnvelope[regular]\ Tom\\20};
+    \draw[trans,tlaOrange] (6.0,1.1) to[bend left=30] (7.1,1.15);
+    \node[env] at (12.0,0.6) {\faEnvelope[regular]\ Tom\\20};
+    \node[font=\small,align=center] at (0.75,-0.4) {20 in the jar};
+    \node[font=\small,align=center] at (5.45,-0.4) {jar is empty};
+    \node[font=\small,align=center,tlaRed] at (10.15,-0.4) {jar is empty: no};
+    \draw[trans] (2.6,0.8) -- (3.9,0.8);
+    \draw[trans] (8.25,0.8) -- (9.1,0.8);
   \end{tikzpicture}
   \end{center}
   \begin{itemize}
-    \item \code{p1} gets the SMS, comes to the library --- and is \alert{not allowed} to take the book.
-    \item Two rules contradict each other: ``\emph{the first in line gets it}'' (R2.2)
-          and ``\emph{at most 1 book}'' (R4).
-    \item This is not a coding error. No code can satisfy both. Someone has to \alert{decide}.
+    \item The parent says yes and puts the money into the envelope in \alert{one step}.
+    \item Now the jar only shows money that does \alert{not} belong to anybody yet.
+    \item Lia hears a no. That is sad, but it is honest: nobody breaks a promise.
   \end{itemize}
 \end{frame}
 
-\begin{frame}{The customer's first idea}
-  \cust Simple: people at their limit may not place holds.\\[0.3em]
-  \specfile{Library9\_NoHoldAtLimit.tla}\quad (hold branch also guarded by
-  \texttt{Cardinality(borrowed[self]) < Limit})\\[0.3em]
-  TLC: \texttt{ReservedCanPickUp} \alert{still violated}:
-  \begin{center}
-  \begin{tikzpicture}[node distance=3mm]
-    \node[story] (a) {p2 borrows b2};
-    \node[story, right=of a] (b) {p1 places a hold on b2\\(0 books: allowed)};
-    \node[story, right=of b] (c) {p1 borrows b1};
-    \node[badstory, right=of c] (d) {b2 comes back: reserved for p1 --- at the limit};
-  \end{tikzpicture}
-  \end{center}
+\begin{frame}{The repaired rule}
+  \begin{requirement}[Feature 4 --- repaired]
+    \textbf{R4} The money for wishes comes from the jar. Each week, there are 20 francs in it.
+    \amend{After a yes, the money goes into an envelope for this child at once. If there is not
+    enough in the jar, the answer is no.}
+  \end{requirement}
+  \begin{itemize}
+    \item TLC found the \alert{problem}: two rules do not fit together.
+    \item TLC could not choose the \alert{solution}. Envelopes, waiting or more money: this is up
+          to the family.
+  \end{itemize}
   \begin{keyidea}
-    The ``obvious fix'' only blocks \emph{one} order of events. TLC tries
-    \alert{all} orders: hold first, borrow later.
+    When two rules do not fit together, no program can repair this. Somebody has to
+    \alert{decide}, and we write the decision into the rules.
   \end{keyidea}
 \end{frame}
 
-\begin{frame}{Options for the customer}
-  \footnotesize
-  \begin{tabular}{p{4.3cm}p{4.3cm}p{4.3cm}}
-    \toprule
-    Option & Good & Bad \\
-    \midrule
-    A. Skip people at their limit; reserve for the next one &
-      the book moves on quickly & a person at the limit may wait very long; complex rule \\
-    B. Keep the reservation; it expires as usual (R3) &
-      simple; already in the model; the person can return a book in time &
-      the SMS ``come and get it'' can be misleading \\
-    C. Allow 1 extra book for holds &
-      always pick-up-able & breaks R4; the limit is really 11 \\
-    \bottomrule
-  \end{tabular}
-
-
-  \cust We take B --- and the system shows a warning when someone at the limit places a hold.
-  \begin{requirement}[R4 --- amended]
-    A person may have at most 10 books at a time\amend{, borrowed from the shelf or picked up.}\\
-    \amend{R4.2 A person at the limit keeps their place in the queue. If they cannot pick
-    up the book in time, the reservation expires as usual (R3). The system warns them.}
-  \end{requirement}
+\begin{frame}[fragile]{The final spec: the parents}
+  \specfile{Wish10\_Envelope.tla}
+\begin{lstlisting}[style=mini]
+      either   \* R1.2 say yes
+        with k \in {c \in Kids : answer[c][self] = "asked"} do
+          await price[k] <= jar;           \* R4 is there enough?
+(@\hlnew@)          jar := jar - price[k];           \*    put the money aside
+(@\hlnew@)          envelope[k] := price[k];
+          answer[k] := [p \in Parents |-> "yes"];
+          agreed[k] := price[k];
+        end with;
+      or       \* R1.2 say no
+        ...                                \* as before
+      or       \* R1.3 give the money to a child
+        with k \in {c \in Kids : answer[c][self] = "yes" /\ ~got[c]} do
+(@\hlnew@)          envelope[k] := 0;                \* R4 the envelope is for the child
+          got[k] := TRUE;
+        end with;
+      end either;
+\end{lstlisting}
+  Now, giving the money always works: it is already in the envelope.
 \end{frame}
 
-\begin{frame}[fragile]{The final model}
-  \specfile{Library10\_Final.tla}\quad same code as \texttt{Library8},
-  \texttt{ReservedCanPickUp} is \alert{no longer a requirement}.
+\begin{frame}[fragile]{The final check}
   \begin{columns}[T]
-    \column{0.5\textwidth}
+    \column{0.47\textwidth}
 \begin{lstlisting}[style=cfg,basicstyle=\ttfamily\scriptsize]
 SPECIFICATION Spec
-CONSTANTS People = {p1, p2, p3}
-          Books = {b1, b2}  NoOne = NoOne  Limit = 1
-INVARIANT TypeOK
-INVARIANT NoDoubleLoan
-INVARIANT ReservedIsNotLoaned
-INVARIANT NobodyWaitsForOwnBook
-INVARIANT NoWaitingForShelfBook
-INVARIANT WithinLimit
-PROPERTY BooksComeBack
-PROPERTY EveryHoldIsServed
+CONSTANTS
+  Prices = {4, 20}
+  Weekly = 20
+INVARIANT MoneyOnlyAfterYes
+INVARIANT WishAsAgreed
+INVARIANT ParentsAgree
+INVARIANT JarIsCorrect
+PROPERTY EveryQuestionIsAnswered
+PROPERTY YesMeansYes
+CHECK_DEADLOCK FALSE
 \end{lstlisting}
-    \column{0.47\textwidth}
-\begin{lstlisting}[style=tlc]
+\begin{lstlisting}[style=tlc,basicstyle=\ttfamily\scriptsize\color{white}]
 Model checking completed.
-No error has been found.   (abridged)
+No error has been found.
+184 distinct states found    (abridged)
 \end{lstlisting}
-    \begin{itemize}
-      \item Every property of features 1--3 is still checked: \alert{regression tests}.
-      \item Dropping a property is fine --- if it is a \emph{decision}, written into
-            the requirements.
-    \end{itemize}
+    \column{0.49\textwidth}
+    We still check \alert{everything}:
+    \begin{center}
+    \small
+    \begin{tabular}{ll}
+      \toprule
+      Feature & Property \\
+      \midrule
+      1 & \texttt{MoneyOnlyAfterYes} \\
+      1 & \texttt{EveryQuestionIsAnswered} \\
+      1 & \texttt{YesMeansYes} \\
+      2 & \texttt{WishAsAgreed} \\
+      3 & \texttt{ParentsAgree} \\
+      4 & \texttt{JarIsCorrect} \\
+      \bottomrule
+    \end{tabular}
+    \end{center}
+    Programmers call this \alert{regression tests}: old checks make sure that new features
+    do not break anything.
   \end{columns}
 \end{frame}
 
@@ -762,53 +768,66 @@ No error has been found.   (abridged)
 \section{What did we really produce?}
 % =====================================================================
 
-\begin{frame}{The real output: better requirements}
-  \begin{requirement}[Library requirements --- after modelling]
-    \footnotesize
-    \textbf{R1.1} A person can borrow a book that is on the shelf.
-    \textbf{R1.2} A borrowed book is returned to the shelf.
-    \amend{R1.3 Every loan ends eventually.}\\
-    \textbf{R2.1} A person can place a hold on a book that is not on the shelf\amend{, that they
-    do not have, that is not reserved for them, and whose queue they are not in yet.}\\
-    \textbf{R2.2} When a book with holds comes back, it is kept on the hold shelf for the
-    first person in its hold queue. \textbf{R2.3} That person can pick it up.\\
-    \textbf{R3} If a reserved book is not picked up within 7 days, the reservation expires\amend{;
-    the book is reserved for the next person in the queue, or} goes back to the shelf
-    \amend{if nobody is waiting.}\\
-    \textbf{R4} A person may have at most 10 books at a time\amend{, borrowed from the shelf
-    or picked up.} \amend{R4.2 A person at the limit keeps their place in the queue; the
-    reservation expires as usual. The system warns them.}
+\begin{frame}{Better rules}
+  \begin{requirement}[The rules of the family --- after today]
+    \textbf{R1.1} A child asks a parent.
+    \textbf{R1.2} The parent says yes or no.
+    \textbf{R1.3} After a yes, the child gets the money.
+    \amend{R1.4 Nothing is forgotten: every question gets an answer, and a yes means yes.}\\[2pt]
+    \textbf{R2} A child can change the wish until they \amend{have an answer}.\\[2pt]
+    \textbf{R3} A child can also ask the other parent. \amend{The first answer counts for both
+    parents.}\\[2pt]
+    \textbf{R4} The money for wishes comes from the jar. Each week, there are 20 francs in it.
+    \amend{After a yes, the money goes into an envelope for this child at once. If there is not
+    enough in the jar, the answer is no.}
   \end{requirement}
-  \small Green = found by modelling: six questions, in four short features.
+  \begin{itemize}
+    \item \amend{Green}: what we found with TLC.
+    \item The family can read this. They do not need to know TLA+.
+  \end{itemize}
 \end{frame}
 
 \begin{frame}{The questions we asked}
   \begin{enumerate}
-    \item Can a person keep a book forever?
-    \item Can a person place a hold on a book they already have?
-    \item What happens if the first person in the queue never picks the book up?
-    \item When a reservation expires, does the book go to the shelf even if others are waiting?
-    \item Does picking up a reserved book count as borrowing?
-    \item What if the first person in line is at their limit?
+    \item Lia asks Mum, and Mum never answers. Is that allowed?
+    \item Mum says yes to an ice cream. Can Lia change it to the cinema now?
+    \item Mum says yes, and Dad says no. What happens then?
+    \item Both children hear a yes, but there is only money for one. What now?
   \end{enumerate}
   \begin{keyidea}
-    Every one of these came from an \alert{error trace}. None of them needed the
-    customer to read TLA+. A good question shows a \alert{concrete story}:
-    ``Ann borrows b1, then places a hold on b1\dots''
+    Every question comes from an error that TLC found. A good question tells a \alert{story}
+    with names. Do not ask: ``Is \texttt{ParentsAgree} an invariant?''
   \end{keyidea}
 \end{frame}
 
-\begin{frame}{Tips for modelling business logic}
+\begin{frame}{It is the same at work}
+  Replace the family with a company, and you have seen these bugs before:
+  \begin{center}
+  \small
+  \renewcommand{\arraystretch}{1.35}
+  \begin{tabular}{p{5.6cm}p{7.2cm}}
+    \toprule
+    In the family & At work \\
+    \midrule
+    ``We'll see \dots'' & a request to support stays open forever \\
+    The ice cream becomes a cinema ticket & somebody edits an invoice after it was approved \\
+    Mum says yes, Dad says no & two people work on the same request, with different results \\
+    Both look into the same jar & two orders for the last item in stock \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+\end{frame}
+
+\begin{frame}{Tips for your own rules}
   \begin{itemize}
-    \item \textbf{One feature at a time.} Model it as written, check, discuss, amend, re-check.
-    \item \textbf{Keep old properties.} They catch features that break earlier promises.
-    \item \textbf{Name properties after requirements} (comments like \texttt{\textbackslash* R2.1}),
-          so you can trace every check back to a sentence.
-    \item \textbf{Write the ``obvious'' rules down} (\texttt{NoDoubleLoan}). Obvious to whom?
-    \item \textbf{Small models}: 2--3 people, 2 books, limit 1. Make constants small enough
-          that limits \emph{bite}.
-    \item \textbf{Every \texttt{fair} is an assumption}: put it into the requirements in words.
-    \item \textbf{Retell traces as stories} with names when you talk to the customer.
+    \item \textbf{One feature at a time.} Write it down, check it, ask, repair, check again.
+    \item \textbf{Write down what is ``obvious''.} It is only obvious to the people who know it.
+    \item \textbf{Never throw old properties away} just because they fail. If you drop one,
+          then because somebody \alert{decided} it.
+    \item \textbf{Put the number of the rule into the spec}, like \texttt{\textbackslash* R2}.
+          Then you find the sentence for each line.
+    \item \textbf{Keep it small}, but not too small: two children, two parents, and
+          \alert{not enough money} for all wishes.
   \end{itemize}
 \end{frame}
 
@@ -816,43 +835,42 @@ No error has been found.   (abridged)
 \begin{frame}{Recap}
   \begin{recap}
     \begin{itemize}
-      \item Business-logic bugs are gaps and contradictions in \alert{requirements}.
-      \item Each requirement becomes invariants (``never'') and liveness properties (``eventually'').
-            The \emph{purpose} of a feature is often the best property.
-      \item Every step needs an actor: people (unfair) and time (fair).
-      \item An error trace is a \alert{question} for the customer --- the fix is an amended requirement.
-      \item ``Obvious'' fixes often block only one order of events. Re-check after every change.
-      \item The main output: \alert{better questions} and a better requirements document.
+      \item Business logic = the rules that a program has to follow.
+      \item The bugs are often in the \alert{rules}: a situation is missing, or two rules do not
+            fit together.
+      \item For each rule, ask: what must \alert{never} happen? What must happen \alert{at some point}?
+      \item An error from TLC is a \alert{question} to the people who made the rules.
+      \item A quick repair often stops only one order of events. Check again after every change.
+      \item What you bring home: \alert{better rules}, and not only a spec.
     \end{itemize}
   \end{recap}
 \end{frame}
 
 \begin{frame}{Exercises (1/2)}
-  \begin{tryit}[Exercise 1 --- the obvious rule (easy)]
-    In \texttt{Library2\_LoanPeriod.tla}, let a person also \emph{return} a book voluntarily
-    (a new branch in \texttt{person}). Which properties still hold? Why?
+  \begin{tryit}[Exercise 1 --- enough money (easy)]
+    In \texttt{Wish8\_Jar.cfg}, set \texttt{Weekly = 40}. Does TLC still find an error? Why not?
+    What does this tell you about choosing the numbers for a model?
   \end{tryit}
-  \begin{tryit}[Exercise 2 --- the forgotten guard]
-    In \texttt{Library4\_HoldsFixed.tla}, remove the line \texttt{/\textbackslash\ \textasciitilde InQueue(p, b)}
-    from \texttt{CanHold}. Add an invariant ``nobody is twice in the same queue''.
-    How long is the shortest trace?
+  \begin{tryit}[Exercise 2 --- the forgetful father]
+    In \texttt{Wish2\_NothingForgotten.tla}, only Mum keeps R1.4. Make two processes: a fair one for Mum
+    and one without \texttt{fair} for Dad. Which properties fail? Tell the story.
   \end{tryit}
-  \begin{tryit}[Exercise 3 --- more people]
-    Run \texttt{Library6\_ExpiryFixed.tla} with 2 and with 4 people. How does the number
-    of distinct states grow? Does the result change?
+  \begin{tryit}[Exercise 3 --- a new wish after a no]
+    Lia hears a no to the cinema. The family allows her to ask again, but only for something
+    \emph{cheaper}. Write the rule, and add it to \texttt{Wish7\_OneAnswer.tla}. Do all properties still hold?
   \end{tryit}
 \end{frame}
 
 \begin{frame}{Exercises (2/2)}
-  \begin{tryit}[Exercise 4 --- a new feature: renewals]
-    The library wants: ``\emph{A person can renew a loan, unless someone has placed a hold on
-    the book.}'' Model renewal as a step that may happen \emph{instead of} the loan ending.
-    Does \texttt{BooksComeBack} still hold? Which question do you ask the customer?
+  \begin{tryit}[Exercise 4 --- Lia changes her mind]
+    ``\emph{A child can give the envelope back.}'' Add this to \texttt{Wish10\_Envelope.tla}: the money goes
+    back into the jar. Does \texttt{YesMeansYes} still hold? Is this a bug, or do you have to
+    change the property? Which question do you ask the family?
   \end{tryit}
-  \begin{tryit}[Exercise 5 --- option A (harder)]
-    Implement option A in \texttt{Library10\_Final.tla}: when a book comes back, it is reserved
-    for the first person in the queue who is \emph{below} the limit. Which properties
-    hold? What must happen when \emph{everybody} in the queue is at the limit?
+  \begin{tryit}[Exercise 5 --- your own rules (harder)]
+    Take three rules from your own home or your work: who does the dishes, who gets the car,
+    who may use the meeting room. Write them down in plain English. Then write a small spec,
+    and let TLC find a story that nobody thought of.
   \end{tryit}
 \end{frame}
 
