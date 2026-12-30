@@ -1,6 +1,6 @@
 ---- MODULE Stack2_Laws ----
 \* Lecture 08 -- "laws" of a data structure, checked for ALL stacks
-\* with ASSUME (TLC checks them before it starts). One law is wrong.
+\* with ASSUME. There is no algorithm here, only laws. One law is wrong.
 EXTENDS Integers, Sequences, TLC
 
 CONSTANTS Values, N
@@ -19,12 +19,4 @@ ASSUME \A st \in Stacks, x \in Values : Pop(Push(st, x)) = st
 \* law 3 (WRONG on purpose): push x, push y, pop -> y is on top?
 ASSUME \A st \in Stacks, x, y \in Values :
          Top(Pop(Push(Push(st, x), y))) = y
-
-(*--algorithm nothing
-begin
-  Nothing:
-    skip;
-end algorithm; *)
-\* BEGIN TRANSLATION
-\* END TRANSLATION
 ====

@@ -250,9 +250,8 @@ ASSUME \A st \in Stacks, x, y \in Values :
 \end{lstlisting}
   \begin{itemize}
     \item TLC checks each law for \alert{every} stack in \code{Stacks} and every value in \code{Values}.
-    \item The laws need no algorithm. But our \code{.cfg} file says \code{SPECIFICATION Spec},
-          and the translator makes \code{Spec} from an algorithm.
-    \item So the file also has an algorithm that does nothing: its only step is \code{skip}.
+    \item The laws need no algorithm. So the \code{.cfg} file has no line \code{SPECIFICATION Spec}.
+          It only says what \code{Values} and \code{N} are.
   \end{itemize}
 \end{frame}
 

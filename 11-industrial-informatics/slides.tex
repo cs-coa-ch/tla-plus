@@ -690,20 +690,84 @@ State 6: <Off>                place="empty"  ready=TRUE   taken=FALSE
   We add one step. Before the robot looks for a new part, the old signal has to go:
   \specfile{Robot2\_BothWait.tla}
 \begin{lstlisting}[style=mini]
+Grab:
+  while TRUE do
+    await ready;
+    assert place = "part";
+    place := "empty";
 SayTaken:
     taken := TRUE;
 Off:
     taken := FALSE;
 (@\hlnew@)WaitNotReady:
 (@\hlnew@)    await ~ready;
+  end while;
 \end{lstlisting}
-  The robot does not grab into the air any more. But now TLC finds a \alert{deadlock}:
-  \begin{enumerate}
-    \item The robot has the part. It switches \texttt{taken} on, and off again.
-    \item The conveyor was a bit slow, and has \alert{missed} it.
-    \item The conveyor waits for \texttt{taken}. The robot waits until \texttt{ready} is off.
-  \end{enumerate}
-  Both wait forever. The factory stands still, and no computer reports an error.
+  The conveyor stays the same. The robot never grabs into the air now. \textbf{Are we done?}
+\end{frame}
+
+\begin{frame}[fragile]{TLC finds: both wait forever (1/2)}
+  No, we are not done. TLC finds a new error:
+\begin{lstlisting}[style=tlc]
+(@\hlline{tlaRed}@)Error: Deadlock reached.
+State 1: <Initial predicate>  place="empty"  ready=FALSE  taken=FALSE
+State 2: <Bring>              place="part"   ready=FALSE  taken=FALSE
+State 3: <SayReady>           place="part"   ready=TRUE   taken=FALSE
+State 4: <Grab>               place="empty"  ready=TRUE   taken=FALSE
+State 5: <SayTaken>           place="empty"  ready=TRUE   taken=TRUE
+State 6: <Off>                place="empty"  ready=TRUE   taken=FALSE
+         pc = [conveyor |-> "WaitTaken", robot |-> "WaitNotReady"]
+                                                            (abridged)
+\end{lstlisting}
+  \texttt{Deadlock} means: after state 6, \alert{nobody} can take a step. The last line, \texttt{pc}, shows where
+  the two machines are: both are at an \texttt{await}. Why does nobody move on?
+\end{frame}
+
+\begin{frame}{TLC finds: both wait forever (2/2)}
+  \begin{center}
+  \begin{tikzpicture}[x=1.78cm,
+      say/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners=2pt,font=\scriptsize,align=center,
+        text width=1.5cm,minimum height=8mm,inner sep=1.5pt},
+      num/.style={circle,draw=tlaBlue,fill=white,inner sep=1.2pt,font=\scriptsize\bfseries},
+      lampon/.style={circle,draw=orange!80!black,fill=yellow!70,inner sep=1.6pt,font=\scriptsize},
+      lampoff/.style={circle,draw=tlaGray!60,fill=tlaGray!10,text=tlaGray!50,inner sep=1.6pt,font=\scriptsize},
+      place/.style={draw=tlaGray,fill=white,minimum width=9mm,minimum height=6mm,inner sep=0pt},
+      part/.style={draw=tlaGreen!50!black,fill=tlaGreen!55,minimum size=4mm,inner sep=0pt}]
+    % who and what
+    \node[font=\small,anchor=east] at (0.45,1.75) {\faArrowRight\ Conveyor};
+    \node[font=\small,anchor=east] at (0.45,0.8) {place};
+    \node[font=\small\ttfamily,anchor=east] at (0.45,0.1) {ready};
+    \node[font=\small\ttfamily,anchor=east] at (0.45,-0.45) {taken};
+    \node[font=\small,anchor=east] at (0.45,-1.4) {\faRobot\ Robot};
+    % the states
+    \fill[tlaRed!10,rounded corners=2pt] (6.5,-1.93) rectangle (7.5,2.28);
+    \foreach \n in {1,...,6} {
+      \draw[tlaGray!35] (\n,1.3) -- (\n,-0.9);
+      \node[place] (p\n) at (\n,0.8) {};
+      \node[num] at (p\n.north west) {\n}; }
+    \node[place] (p7) at (7,0.8) {};
+    \node[part] at (2,0.8) {}; \node[part] at (3,0.8) {};
+    \foreach \n in {1,2} \node[lampoff] at (\n,0.1) {\faLightbulb};
+    \foreach \n in {3,...,7} \node[lampon] (r\n) at (\n,0.1) {\faLightbulb};
+    \foreach \n in {1,2,3,4,6,7} \node[lampoff] at (\n,-0.45) {\faLightbulb};
+    \node[lampon] at (5,-0.45) {\faLightbulb};
+    % what they do
+    \node[say] at (2,1.75) {brings a part};
+    \node[say] at (3,1.75) {``a part is here''};
+    \node[font=\scriptsize,text=tlaGray] (slow) at (5,1.75) {is slow: does not look};
+    \draw[dashed,tlaGray] (3.5,1.75) -- (slow); \draw[dashed,tlaGray] (slow) -- (6.5,1.75);
+    \node[say,draw=tlaRed,fill=white] at (7,1.75) {waits for \texttt{taken}};
+    \node[say] at (4,-1.4) {grabs the part};
+    \node[say] at (5,-1.4) {``I have it''};
+    \node[say] at (6,-1.4) {switches its lamp off};
+    \node[say,draw=tlaRed,fill=white] at (7,-1.4) {waits until \texttt{ready} is off};
+    % time
+    \draw[trans,tlaGray] (0.6,-2.15) -- (7.6,-2.15) node[above,font=\small,text=black] {$t$};
+    \node[font=\small,anchor=east] at (0.45,-2.15) {\faClock[regular]\ time};
+  \end{tikzpicture}
+  \end{center}
+  The robot has switched \texttt{taken} on and off, but the conveyor was slow and has \alert{missed} it.
+  Now each machine waits for the other one, and the factory stands still.
 \end{frame}
 
 \begin{frame}{The handshake: keep your signal on until you get an answer}
