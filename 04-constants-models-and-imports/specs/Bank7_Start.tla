@@ -25,5 +25,5 @@ end algorithm; *)
 \* BEGIN TRANSLATION
 \* END TRANSLATION
 
-NoOverdraft == \A u \in Users : money[u] >= 0
+NobodyInDebt == \A u \in Users : money[u] >= 0
 ====

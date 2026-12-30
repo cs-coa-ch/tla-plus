@@ -26,7 +26,7 @@ end algorithm; *)
 \* END TRANSLATION
 
 TypeOK      == money \in [Users -> 0..(2 * Cardinality(Users))]
-NoOverdraft == \A u \in Users : money[u] >= 0
+NobodyInDebt == \A u \in Users : money[u] >= 0
 
 \* All ways of renaming the users. Used in the .cfg as  SYMMETRY Symm
 Symm == Permutations(Users)

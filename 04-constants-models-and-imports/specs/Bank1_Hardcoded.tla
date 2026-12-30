@@ -22,5 +22,5 @@ end algorithm; *)
 \* END TRANSLATION
 
 TypeOK      == money \in [1..3 -> 0..6]
-NoOverdraft == \A a \in 1..3 : money[a] >= 0
+NobodyInDebt == \A a \in 1..3 : money[a] >= 0
 ====

@@ -28,5 +28,5 @@ end algorithm; *)
 \* END TRANSLATION
 
 TypeOK      == money \in [Accounts -> 0..(2 * N)]
-NoOverdraft == \A a \in Accounts : money[a] >= 0
+NobodyInDebt == \A a \in Accounts : money[a] >= 0
 ====

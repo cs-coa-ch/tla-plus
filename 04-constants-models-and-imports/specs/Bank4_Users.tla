@@ -25,5 +25,5 @@ end algorithm; *)
 \* END TRANSLATION
 
 TypeOK      == money \in [Users -> 0..(2 * Cardinality(Users))]
-NoOverdraft == \A u \in Users : money[u] >= 0
+NobodyInDebt == \A u \in Users : money[u] >= 0
 ====

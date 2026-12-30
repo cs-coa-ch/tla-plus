@@ -19,7 +19,7 @@ mkdir -p "$out"
 </style>
 </head>
 <body>
-<h1>TLA+ and PlusCal: a slow, practical introduction</h1>
+<h1>TLA+ and PlusCal: a gentle introduction for practitioners</h1>
 <p>Lecture slides by Marko Ristin. Sources and example specs:
 <a href="https://github.com/cs-coa-ch/tla-plus">github.com/cs-coa-ch/tla-plus</a></p>
 <ul>

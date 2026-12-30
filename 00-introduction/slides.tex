@@ -2,12 +2,12 @@
 \input{../common/preamble.tex}
 
 \title{Lecture 0: Why Model Your Design?}
-\subtitle{TLA+ and PlusCal --- a slow, practical introduction}
+\subtitle{TLA+ and PlusCal --- a gentle introduction for practitioners}
 \date{}
 \author{}
-\institute{Inspired by and closely following the book\\
+\institute{Inspired by the book\\
   \emph{Practical TLA+: Planning Driven Development}\\
-  by Hillel Wayne (Apress, 2018)}
+  by Hillel Wayne (Apress, 2018), whose order of topics we follow}
 
 \begin{document}
 
@@ -48,7 +48,7 @@
     \begin{enumerate}
       \setcounter{enumi}{-1}
       \item Why model your design? \emph{(today)}
-      \item A first example: a bank transfer
+      \item A first example: the last concert tickets
       \item PlusCal: variables, values, control flow
       \item Operators and functions
       \item Constants, models and imports
@@ -260,7 +260,7 @@ withdraw(amount):
     Must be true \dots & Example & More about it \\
     \midrule
     in every state & the balance is never negative & next slide: \emph{invariant} \\
-    at one moment & at the end, no money is lost & lecture 1 \\
+    at one moment & at the end, no ticket is missing & lecture 1 \\
     sooner or later & every waiting car gets a green light & lecture 6 \\
     \bottomrule
   \end{tabular}
@@ -793,11 +793,11 @@ Assertion failed ... light = "off"                       (abridged)
     \item The light switch has exactly \alert{one} behaviour. We could have run it in our head.
     \item TLA+ shines when there are \alert{many} behaviours:
     \begin{itemize}
-      \item many possible inputs (``the amount can be anything from 1 to 100'')
+      \item many possible inputs (``an order can be anything from 1 to 100 tickets'')
       \item many orderings of concurrent steps (Alice and Bob)
       \item many failures (``the network may drop any message'')
     \end{itemize}
-    \item Next lecture: a bank transfer that grows step by step from one behaviour
+    \item Next lecture: a ticket shop that grows step by step from one behaviour
           to thousands --- and hides a real bug.
   \end{itemize}
 \end{frame}

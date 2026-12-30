@@ -2,7 +2,7 @@
 \input{../common/preamble.tex}
 
 \title{Lecture 4: Constants, Models, and Imports}
-\subtitle{TLA+ and PlusCal --- a slow, practical introduction}
+\subtitle{TLA+ and PlusCal --- a gentle introduction for practitioners}
 \date{}
 \author{}
 
@@ -74,7 +74,7 @@ begin
   \vspace{-0.6em}
 \begin{lstlisting}[style=tiny]
 TypeOK      == money \in [(@\alert{1..3}@) -> 0..(@\alert{6}@)]
-NoOverdraft == \A a \in (@\alert{1..3}@) : money[a] >= 0
+NobodyInDebt == \A a \in (@\alert{1..3}@) : money[a] >= 0
 \end{lstlisting}
 \end{frame}
 
@@ -131,7 +131,7 @@ SPECIFICATION Spec
 CONSTANTS
   N = 3
 INVARIANT TypeOK
-INVARIANT NoOverdraft
+INVARIANT NobodyInDebt
 \end{lstlisting}
     \column{0.54\textwidth}
     \begin{itemize}
@@ -862,7 +862,7 @@ SPECIFICATION Spec
 CONSTANTS
 (@\hlnew@)  Users <- MCUsers
 (@\hlnew@)  Start <- MCStart
-INVARIANT NoOverdraft
+INVARIANT NobodyInDebt
 \end{lstlisting}
   \end{columns}
   \begin{itemize}
