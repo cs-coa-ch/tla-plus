@@ -1,5 +1,5 @@
 ---- MODULE Utils ----
-\* Appendix A -- our own small utility module (instead of the book's "PT").
+\* Appendix A -- our own small module with helpers for many specs.
 \* No variables, no algorithm: only operator definitions.
 \* Use it with   EXTENDS Utils   (the file must be in the same folder).
 \*

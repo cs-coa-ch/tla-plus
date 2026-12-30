@@ -24,8 +24,8 @@
     \column{0.5\textwidth}
     \textbf{Why this appendix?}
     \begin{itemize}
-      \item The book ships a ready-made module \texttt{PT} with helpers.
-      \item We build our \alert{own}, small one instead: \texttt{Utils.tla}.
+      \item Many specs need the same small helpers: the maximum, a sum, \dots
+      \item We write them \alert{once}, in our own module: \texttt{Utils.tla}.
       \item Every operator gets \alert{tests}, written in TLA+ itself.
     \end{itemize}
   \end{columns}
@@ -99,7 +99,7 @@ EXTENDS Integers      \* adds Int and -x  -- usually just take this one
   \end{pitfall}
 \end{frame}
 
-\begin{frame}[fragile]{\texttt{Sequences}: two operators you have not used yet}
+\begin{frame}[fragile]{\texttt{Sequences}: glue and cut}
 \begin{lstlisting}[style=small]
 <<"a", "b">> \o <<"c">>          = <<"a", "b", "c">>   \* concatenation
 SubSeq(<<"a", "b", "c", "d">>, 2, 3) = <<"b", "c">>       \* from 2 to 3
@@ -108,13 +108,29 @@ SubSeq(<<"a", "b">>, 3, 2)         = <<>>                 \* empty if from > to
   \begin{itemize}
     \item \code|\o| (the letter o): glue two sequences together.
     \item \code{SubSeq(s, m, n)}: elements \code{m} to \code{n}, both included.
-    \item \code{Seq(S)}: the set of \alert{all} sequences over \code{S} --- infinite!
-          Fine for \code|x \in Seq(S)| in an invariant, but TLC cannot enumerate it.
   \end{itemize}
-  \begin{pitfall}
-    \texttt{with s \textbackslash in Seq(\{1,2\})} does not work in TLC.
-    Build a bounded set instead (we do it later today).
-  \end{pitfall}
+\end{frame}
+
+\begin{frame}[fragile]{\texttt{Seq(S)}: a set that never ends}
+  \code|Seq({1, 2})| is the set of \alert{all} sequences made of 1 and 2, short ones and long ones:
+
+  \smallskip
+  \quad\texttt{<{}<>{}>,\ \ <{}<1>{}>,\ \ <{}<2>{}>,\ \ <{}<1, 1>{}>,\ \ <{}<1, 2>{}>,\ \ \dots}\\
+  \quad\texttt{<{}<1, 2, 2, 1, 2>{}>,\ \ \dots}\quad and so on, forever.
+
+  \medskip
+  \textbf{This works:} TLC takes \emph{one} sequence, and looks if it is made of 1 and 2.
+\begin{lstlisting}[style=small]
+TypeOK == s \in Seq({1, 2})
+\end{lstlisting}
+  \textbf{This does not work:} TLC has to try \emph{every} sequence. It would never finish: error!
+\begin{lstlisting}[style=small]
+(@\hlbad@)with s \in Seq({1, 2}) do ...
+\end{lstlisting}
+  \textbf{What to do instead:} set a maximum length. Up to length 3, there are only 15:
+\begin{lstlisting}[style=small]
+(@\hlnew@)with s \in UNION {[1..n -> {1, 2}] : n \in 0..3} do ...
+\end{lstlisting}
 \end{frame}
 
 \begin{frame}[fragile]{\texttt{FiniteSets} and \texttt{Bags}}
@@ -139,8 +155,49 @@ BagToSet(B)             = {"x", "y"}
     \item A bag counts \alert{how often} each element is in it: a shopping list
           ``2 apples, 1 pear''.
     \item Internally a bag is just a function \code{element |-> count}.
-    \item Rarely needed in this course --- a sequence or a function usually does the job.
   \end{itemize}
+\end{frame}
+
+\begin{frame}[fragile]{When do we need a bag? (1/2)}
+  A good example are \alert{messages in a network}. The client sends \texttt{"req"}, gets no answer,
+  and sends \texttt{"req"} again. Then it sends \texttt{"stop"}. How do we store these messages?
+  \begin{center}
+  \small
+  \renewcommand{\arraystretch}{1.25}
+  \begin{tabular}{llp{6.6cm}}
+    \toprule
+    & What we store & Does it fit? \\
+    \midrule
+    Set & \texttt{\{"req", "stop"\}} & No: we forget that there are \alert{two} \texttt{"req"}. \\
+    Sequence & \texttt{<{}<"req", "req", "stop">{}>} & Only if messages always arrive \alert{in order}. \\
+    Bag & 2 $\times$ \texttt{"req"}, 1 $\times$ \texttt{"stop"} & Yes: two \texttt{"req"}, and any order is possible. \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  So we use a bag when we have to know \alert{how many} there are, but there is \alert{no order}.
+
+  \medskip
+  In lecture 9, our messages always stayed in order. So a sequence was enough.
+\end{frame}
+
+\begin{frame}[fragile]{When do we need a bag? (2/2)}
+  This is how the messages look in a spec. At the start, there is no message on the way:
+\begin{lstlisting}[style=small]
+EXTENDS Bags
+...
+variables net = EmptyBag;
+\end{lstlisting}
+  \textbf{Send:} put one more message into the bag. \code{(+)} adds two bags.
+\begin{lstlisting}[style=small]
+net := net (+) SetToBag({"req"});
+\end{lstlisting}
+  \textbf{Receive:} take \alert{any} message out of the bag. TLC tries all of them.
+\begin{lstlisting}[style=small]
+with m \in BagToSet(net) do
+  net := net (-) SetToBag({m});
+end with;
+\end{lstlisting}
+  So \texttt{"stop"} can arrive \emph{before} \texttt{"req"}, just like in a real network.
 \end{frame}
 
 \begin{frame}[fragile]{The \texttt{TLC} module}
@@ -443,6 +500,39 @@ end algorithm; *)
   \end{columns}
 \end{frame}
 
+\begin{frame}[fragile]{Do the tests run every time I use \texttt{Utils}?}
+  \textbf{No}, because our tests are in files of their own:
+  \begin{center}
+  \begin{tikzpicture}[
+      file/.style={draw=tlaBlue,fill=tlaBlue!6,rounded corners=2pt,minimum width=3.3cm,minimum height=8mm,font=\ttfamily\small},
+      test/.style={file,draw=tlaGreen,fill=tlaGreen!10}]
+    \node[file] (u) at (0,0) {Utils.tla};
+    \node[file] (s) at (6.2,0.65) {Shop.tla};
+    \node[test] (t) at (6.2,-0.65) {UtilsTest.tla};
+    \draw[trans] (s.west) -- node[above,sloped,font=\scriptsize]{\texttt{EXTENDS}} (u.east|-0,0.15);
+    \draw[trans] (t.west) -- node[below,sloped,font=\scriptsize]{\texttt{EXTENDS}} (u.east|-0,-0.15);
+    \node[anchor=west,font=\small] at (8.1,0.65) {your spec: no tests run};
+    \node[anchor=west,font=\small] at (8.1,-0.65) {the tests run only here};
+  \end{tikzpicture}
+  \end{center}
+  Run \texttt{UtilsTest} yourself, each time you change \texttt{Utils}.
+
+  \medskip
+  \textbf{What if we write the tests directly into} \texttt{Utils.tla}\textbf{?} It depends:
+  \begin{center}
+  \small
+  \begin{tabular}{ll}
+    \toprule
+    In your spec & Does TLC check the \texttt{ASSUME}s in \texttt{Utils}? \\
+    \midrule
+    \texttt{EXTENDS Utils}  & Yes, every time. With many tests, this takes time. \\
+    \texttt{INSTANCE Utils} & \alert{No!} And TLC does not tell you. \\
+    \bottomrule
+  \end{tabular}
+  \end{center}
+  So keep the tests in their own file. Then you always know when they run.
+\end{frame}
+
 % =====================================================================
 \section{Using Utils in a spec}
 % =====================================================================
@@ -517,6 +607,58 @@ INVARIANT PricesOK
     Keep helper modules \alert{definitions only}: no variables, no algorithm.
     Then any spec can use them.
   \end{pitfall}
+\end{frame}
+
+\begin{frame}{But I need an algorithm! (1/2)}
+  Some things are hard to write with definitions only. Then ask yourself one question:
+
+  \medskip
+  \begin{center}
+    \large Do other specs need the \alert{result}, or do they need the \alert{steps}?
+  \end{center}
+  \begin{columns}[T]
+    \column{0.48\textwidth}
+    \textbf{Only the result}
+
+    Example: turn a sequence around. Nobody cares how this is done.
+    \begin{itemize}
+      \item Put \alert{what} you want into \texttt{Utils}, as an operator.
+      \item Put the \alert{algorithm} into a file of its own, and check it there.
+    \end{itemize}
+    \column{0.48\textwidth}
+    \textbf{Also the steps}
+
+    Example: a lock. Other processes can do something between two steps.
+    \begin{itemize}
+      \item Put the algorithm \alert{into your spec}.
+      \item PlusCal has no import for algorithms, so you have to copy it.
+    \end{itemize}
+  \end{columns}
+  \medskip
+  Most of the time, you only need the result.
+\end{frame}
+
+\begin{frame}[fragile]{But I need an algorithm! (2/2)}
+  \textbf{What} we want is the operator \texttt{Reverse} in \texttt{Utils}. \textbf{How:} swap the
+  first and the last element, then the next two, and so on.
+  \specfile{ReverseInPlace.tla}
+\begin{lstlisting}[style=tiny,basicstyle=\ttfamily\fontsize{7.5}{8.8}\selectfont]
+EXTENDS Integers, Sequences, TLC, Utils
+variables input \in SmallSeqs, s = input, i = 1;
+begin
+  Swap:
+    while i <= Len(s) \div 2 do
+      s := [s EXCEPT ![i] = s[Len(s) - i + 1],
+                     ![Len(s) - i + 1] = s[i]];
+      i := i + 1;
+    end while;
+  Check:
+(@\hlnew@)    assert s = Reverse(input);        \* the algorithm does what the operator says
+\end{lstlisting}
+  Your other specs do not need this file. They just write \code{s := Reverse(s);} in one step.
+
+  \medskip
+  You know this from lecture 7: first \emph{what}, then \emph{how}, then check.
 \end{frame}
 
 \begin{frame}[fragile]{The whole module}
